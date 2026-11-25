@@ -2,11 +2,13 @@
 // Settings are read and changed through settingsGetCopy()/settingsCommit(), because the
 // touch screen can save too. Changes take effect after the reboot that follows a save.
 #include "WebConfig.h"
+#include "ModbusTcp.h"
 #include "NetManager.h"
 #include "PollTask.h"
 #include "Settings.h"
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 #include "cJSON.h"
 #include "esp_http_server.h"
@@ -118,6 +120,66 @@ esp_err_t handleScan(httpd_req_t* req) {
         }
     }
     return sendJson(req, "200 OK", doc);
+}
+
+// ---- GET /api/modbus?fc=3&addr=588&count=1 -------------------------------
+// Raw register reads for checking register maps. The target is always the saved
+// inverter address, so a request cannot point the display at another host.
+
+bool queryNumber(const char* query, const char* key, long lo, long hi, long& out) {
+    char text[8];
+    if (httpd_query_key_value(query, key, text, sizeof(text)) != ESP_OK) return false;
+    char* end = nullptr;
+    long value = strtol(text, &end, 10);
+    if (end == text || *end != '\0' || value < lo || value > hi) return false;
+    out = value;
+    return true;
+}
+
+void addRegisters(cJSON* doc, const uint16_t* registers, long count) {
+    cJSON* values = cJSON_AddArrayToObject(doc, "registers");
+    cJSON* hex = cJSON_AddArrayToObject(doc, "hex");
+    for (long i = 0; i < count; i++) {
+        char text[8];
+        snprintf(text, sizeof(text), "%04X", registers[i]);
+        cJSON_AddItemToArray(values, cJSON_CreateNumber(registers[i]));
+        cJSON_AddItemToArray(hex, cJSON_CreateString(text));
+    }
+}
+
+esp_err_t handleModbus(httpd_req_t* req) {
+    char query[64];
+    long function, address, count;
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK
+        || !queryNumber(query, "fc", 3, 4, function)
+        || !queryNumber(query, "addr", 0, 65535, address)
+        || !queryNumber(query, "count", 1, MODBUS_MAX_REGISTERS, count)
+        || address + count > 65536) {
+        return sendError(req, "400 Bad Request", "Use fc=3 or 4, addr=0-65535, count=1-125");
+    }
+    Settings s;
+    settingsGetCopy(s);
+
+    static uint16_t registers[MODBUS_MAX_REGISTERS];   // only the server task runs this
+    ModbusTcpClient client(s.inverterIp, s.inverterPort, s.modbusUnitId);
+    ModbusStatus status = client.read((uint8_t)function, (uint16_t)address, (uint16_t)count, registers);
+
+    cJSON* doc = cJSON_CreateObject();
+    cJSON_AddBoolToObject(doc, "ok", status == MODBUS_OK);
+    cJSON_AddStringToObject(doc, "host", s.inverterIp);
+    cJSON_AddNumberToObject(doc, "port", s.inverterPort);
+    cJSON_AddNumberToObject(doc, "unit", s.modbusUnitId);
+    cJSON_AddNumberToObject(doc, "fc", function);
+    cJSON_AddNumberToObject(doc, "addr", address);
+    cJSON_AddNumberToObject(doc, "count", count);
+    if (status == MODBUS_OK) {
+        addRegisters(doc, registers, count);
+        return sendJson(req, "200 OK", doc);
+    }
+    char text[32];
+    modbusStatusText(status, client.exceptionCode(), text, sizeof(text));
+    cJSON_AddStringToObject(doc, "error", text);
+    return sendJson(req, "502 Bad Gateway", doc);
 }
 
 // ---- POST /api/settings --------------------------------------------------
@@ -301,6 +363,7 @@ const Route ROUTES[] = {
     {"/api/settings", HTTP_POST, handlePostSettings},
     {"/api/scan",     HTTP_GET,  handleScan},
     {"/api/status",   HTTP_GET,  handleStatus},
+    {"/api/modbus",   HTTP_GET,  handleModbus},
 };
 
 }  // namespace

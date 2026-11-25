@@ -1,4 +1,4 @@
-// main.cpp - stage 5: dashboard, touch settings, WiFi with setup AP, web config
+// main.cpp - stage 6: adds the Modbus TCP client (used by /api/modbus)
 #include "Board.h"
 #include "NetManager.h"
 #include "PollTask.h"
