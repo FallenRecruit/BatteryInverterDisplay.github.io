@@ -40,7 +40,7 @@ Waveshare ESP32-S3-Touch-LCD-7B (1024x600). Everything is configured on the devi
   LCD_RGB_RESTART_IN_VSYNC, app_main pinned to core 1 (the LCD interrupt runs on the core that creates the panel).
 - LVGL 8.4.0 is vendored in components/lvgl. Its config is components/lv_conf.h (LVGL heap in PSRAM,
   Montserrat 14, 20, 28, 48 enabled).
-- ArduinoJson is not used until the user approves a JSON library for the network stage.
+- JSON: cJSON, ESP-IDF's built-in 'json' component (user approved). No ArduinoJson.
 
 ## Waveshare driver files (copied unchanged into components/waveshare)
 gt911.cpp/.h, i2c.cpp/.h, io_extension.cpp/.h, lvgl_port.cpp/.h, rgb_lcd_port.cpp/.h, touch.cpp/.h
@@ -98,7 +98,8 @@ Each driver converts the inverter's own convention to this one.
 - Board.h/.cpp        : boardInit(), backlight helpers (see Backlight)
 - Settings.h/.cpp     : struct Settings, load/save with Preferences (NVS), defaults, global g_settings   [DONE]
 - NetManager.h/.cpp   : WiFi STA connect; if no SSID saved or connect fails after 20 s, start AP mode
-- WebConfig.h/.cpp    : WebServer config page + JSON API + DNS captive portal in AP mode
+- WebConfig.h/.cpp    : esp_http_server config page (main/web_page.html, embedded) + JSON API
+- CaptiveDns.h/.cpp   : small DNS responder for the captive portal in AP mode
 - ModbusTcp.h/.cpp    : minimal Modbus TCP client (function 0x03 and 0x04)
 - Inverter.h/.cpp     : InverterData, InverterDriver, factory, computeTimeRemaining(), formatTimeRemaining(), MovingAverage   [DONE]
 - InvSim.cpp [DONE], InvDeye.cpp / InvGoodWe.cpp / InvSigenergy.cpp [STUBS, filled in the driver phase]:

@@ -1,8 +1,8 @@
 // UI.cpp - LVGL dashboard (1024x600, dark theme)
 #include "UI.h"
 #include "Inverter.h"
+#include "NetManager.h"
 #include "PollTask.h"
-#include "WifiTest.h"
 #include "esp_memory_utils.h"
 #include <math.h>
 #include <stdio.h>
@@ -153,13 +153,24 @@ void refreshValues(const InverterData& d) {
     setText(s_timeValue, buf);
 }
 
-// Uses the temporary WiFi test module until the network stage replaces it
 void refreshStatus(const InverterData& d) {
-    WifiTestStatus wifi;
-    wifiTestGetStatus(wifi);
+    NetInfo net;
+    netGetInfo(net);
+
     char buf[192];
-    snprintf(buf, sizeof(buf), "%s    |    Inverter: %s", wifi.state, d.status);
+    if (net.mode == NET_AP) {
+        snprintf(buf, sizeof(buf),
+                 "Setup mode: join WiFi \"%s\" (password %s), open http://%s   |   Inverter: %s",
+                 net.ssid, NET_AP_PASSWORD, net.ip, d.status);
+    } else {
+        const char* state = "Disconnected from";
+        if (net.connected)                   state = "Connected to";
+        else if (net.mode == NET_CONNECTING) state = "Connecting to";
+        snprintf(buf, sizeof(buf), "WiFi: %s %s    |    Inverter: %s    |    IP: %s",
+                 state, net.ssid, d.status, net.ip);
+    }
     setText(s_statusLabel, buf);
+    setTextColor(s_statusLabel, net.mode == NET_AP ? COL_SOLAR : COL_MUTED);
 }
 
 // ---- Memory diagnostics --------------------------------------------------

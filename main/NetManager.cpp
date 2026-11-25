@@ -1,0 +1,219 @@
+// NetManager.cpp
+#include "NetManager.h"
+#include "CaptiveDns.h"
+
+#include <stdio.h>
+#include <string.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "freertos/event_groups.h"
+#include "freertos/semphr.h"
+#include "esp_event.h"
+#include "esp_log.h"
+#include "esp_netif.h"
+#include "esp_timer.h"
+#include "esp_wifi.h"
+
+namespace {
+
+const char* TAG_NET = "net";
+
+const uint32_t CONNECT_TIMEOUT_MS = 20000;
+const int64_t  RETRY_US           = 5 * 1000 * 1000;
+const int64_t  SCAN_TIMEOUT_US    = 15 * 1000 * 1000;
+const EventBits_t BIT_CONNECTED   = 1 << 0;
+
+enum ScanPhase : uint8_t { PHASE_IDLE, PHASE_RUNNING, PHASE_READY };
+
+portMUX_TYPE s_infoMux = portMUX_INITIALIZER_UNLOCKED;
+NetInfo      s_info = {NET_CONNECTING, false, "", "--"};   // protected by s_infoMux
+
+EventGroupHandle_t s_events;
+SemaphoreHandle_t  s_scanMutex;
+ScanPhase          s_scanPhase = PHASE_IDLE;              // these four: s_scanMutex
+int64_t            s_scanStarted = 0;
+NetNetwork         s_scanResults[NET_SCAN_MAX];
+int                s_scanCount = 0;
+
+wifi_config_t s_staConfig;
+volatile bool s_stationWanted = false;                   // false stops all reconnecting
+
+void updateInfo(NetMode mode, bool connected, const char* ip) {
+    portENTER_CRITICAL(&s_infoMux);
+    s_info.mode = mode;
+    s_info.connected = connected;
+    strlcpy(s_info.ip, ip, sizeof(s_info.ip));
+    portEXIT_CRITICAL(&s_infoMux);
+}
+
+void setSsid(const char* ssid) {
+    portENTER_CRITICAL(&s_infoMux);
+    strlcpy(s_info.ssid, ssid, sizeof(s_info.ssid));
+    portEXIT_CRITICAL(&s_infoMux);
+}
+
+// Runs in the event task
+void storeScanResults() {
+    static wifi_ap_record_t records[NET_SCAN_MAX];        // static: too big for this stack
+    uint16_t count = NET_SCAN_MAX;
+    if (esp_wifi_scan_get_ap_records(&count, records) != ESP_OK) count = 0;
+
+    xSemaphoreTake(s_scanMutex, portMAX_DELAY);
+    s_scanCount = 0;
+    for (int i = 0; i < count; i++) {
+        const char* ssid = (const char*)records[i].ssid;
+        if (ssid[0] == '\0') continue;                    // hidden network
+        bool seen = false;                                // one name, several access points
+        for (int j = 0; j < s_scanCount; j++) {
+            if (strcmp(s_scanResults[j].ssid, ssid) == 0) seen = true;
+        }
+        if (seen) continue;
+        NetNetwork& n = s_scanResults[s_scanCount++];
+        strlcpy(n.ssid, ssid, sizeof(n.ssid));
+        n.rssi = records[i].rssi;
+        n.open = records[i].authmode == WIFI_AUTH_OPEN;
+    }
+    s_scanPhase = PHASE_READY;
+    xSemaphoreGive(s_scanMutex);
+}
+
+void onEvent(void*, esp_event_base_t base, int32_t id, void* data) {
+    if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
+        if (!s_stationWanted) return;
+        ip_event_got_ip_t* got = (ip_event_got_ip_t*)data;
+        char ip[16];
+        snprintf(ip, sizeof(ip), IPSTR, IP2STR(&got->ip_info.ip));
+        updateInfo(NET_STA, true, ip);
+        xEventGroupSetBits(s_events, BIT_CONNECTED);
+        ESP_LOGI(TAG_NET, "Connected, IP %s", ip);
+    } else if (id == WIFI_EVENT_STA_DISCONNECTED && s_stationWanted) {
+        xEventGroupClearBits(s_events, BIT_CONNECTED);
+        NetInfo info;
+        netGetInfo(info);
+        if (info.connected) ESP_LOGW(TAG_NET, "Connection lost");
+        updateInfo(info.mode, false, "--");
+    } else if (id == WIFI_EVENT_SCAN_DONE) {
+        storeScanResults();
+    }
+}
+
+void initWifi() {
+    ESP_ERROR_CHECK(esp_netif_init());
+    ESP_ERROR_CHECK(esp_event_loop_create_default());
+    esp_netif_t* sta = esp_netif_create_default_wifi_sta();
+    esp_netif_create_default_wifi_ap();                   // default AP address is 192.168.4.1
+    ESP_ERROR_CHECK(esp_netif_set_hostname(sta, "inverter-display"));
+
+    wifi_init_config_t config = WIFI_INIT_CONFIG_DEFAULT();
+    ESP_ERROR_CHECK(esp_wifi_init(&config));
+    ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));   // credentials live in Settings
+    ESP_ERROR_CHECK(esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID, onEvent, nullptr, nullptr));
+    ESP_ERROR_CHECK(esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP, onEvent, nullptr, nullptr));
+}
+
+bool startStation() {
+    s_stationWanted = true;
+    return esp_wifi_set_mode(WIFI_MODE_STA) == ESP_OK
+        && esp_wifi_set_config(WIFI_IF_STA, &s_staConfig) == ESP_OK
+        && esp_wifi_start() == ESP_OK
+        && esp_wifi_set_ps(WIFI_PS_NONE) == ESP_OK;   // mains powered; power save delays replies
+}
+
+void startAp() {
+    s_stationWanted = false;                              // retries would move the AP off its channel
+    esp_wifi_stop();                                      // harmless if never started
+
+    wifi_config_t config = {};
+    strlcpy((char*)config.ap.ssid, NET_AP_SSID, sizeof(config.ap.ssid));
+    strlcpy((char*)config.ap.password, NET_AP_PASSWORD, sizeof(config.ap.password));
+    config.ap.ssid_len = strlen(NET_AP_SSID);
+    config.ap.channel = 1;
+    config.ap.max_connection = 4;
+    config.ap.authmode = WIFI_AUTH_WPA2_PSK;
+
+    // APSTA: the station side stays idle but is needed for scanning
+    bool ok = esp_wifi_set_mode(WIFI_MODE_APSTA) == ESP_OK
+           && esp_wifi_set_config(WIFI_IF_AP, &config) == ESP_OK
+           && esp_wifi_start() == ESP_OK;
+
+    setSsid(NET_AP_SSID);
+    updateInfo(NET_AP, false, ok ? NET_AP_IP_TEXT : "--");
+    ESP_LOGI(TAG_NET, "Setup AP %s", ok ? "started" : "FAILED");
+    if (ok && !captiveDnsStart()) ESP_LOGE(TAG_NET, "Captive DNS failed to start");
+}
+
+// Waits for the first connection, retrying every few seconds
+bool connectFirstTime() {
+    if (!startStation()) return false;
+    int64_t start = esp_timer_get_time();
+    while (esp_timer_get_time() - start < (int64_t)CONNECT_TIMEOUT_MS * 1000) {
+        esp_wifi_connect();                               // returns an error if already trying
+        EventBits_t bits = xEventGroupWaitBits(s_events, BIT_CONNECTED, pdFALSE, pdTRUE,
+                                               pdMS_TO_TICKS(5000));
+        if (bits & BIT_CONNECTED) return true;
+    }
+    return false;
+}
+
+void netTask(void*) {
+    if (s_staConfig.sta.ssid[0] == '\0' || !connectFirstTime()) {
+        startAp();
+        vTaskDelete(nullptr);
+    }
+    int64_t lastRetry = 0;
+    for (;;) {                                            // reconnect if the link drops
+        vTaskDelay(pdMS_TO_TICKS(500));
+        if (xEventGroupGetBits(s_events) & BIT_CONNECTED) continue;
+        if (esp_timer_get_time() - lastRetry >= RETRY_US) {
+            lastRetry = esp_timer_get_time();
+            esp_wifi_connect();
+        }
+    }
+}
+
+}  // namespace
+
+void netBegin(const Settings& s) {
+    // These fields are fixed-size and need no terminator when completely full
+    memset(&s_staConfig, 0, sizeof(s_staConfig));
+    memcpy(s_staConfig.sta.ssid, s.wifiSsid, strnlen(s.wifiSsid, sizeof(s_staConfig.sta.ssid)));
+    memcpy(s_staConfig.sta.password, s.wifiPass, strnlen(s.wifiPass, sizeof(s_staConfig.sta.password)));
+    setSsid(s.wifiSsid);
+
+    s_events = xEventGroupCreate();
+    s_scanMutex = xSemaphoreCreateMutex();
+    configASSERT(s_events && s_scanMutex);
+    initWifi();                                           // done here so sockets work on return
+    BaseType_t created = xTaskCreatePinnedToCore(netTask, "net", 4 * 1024, nullptr, 3, nullptr, 0);
+    configASSERT(created == pdPASS);
+}
+
+void netGetInfo(NetInfo& out) {
+    portENTER_CRITICAL(&s_infoMux);
+    out = s_info;
+    portEXIT_CRITICAL(&s_infoMux);
+}
+
+NetScanState netScan(NetNetwork* out, int& count) {
+    count = 0;
+    NetScanState state = NET_SCAN_RUNNING;
+    xSemaphoreTake(s_scanMutex, portMAX_DELAY);
+    if (s_scanPhase == PHASE_READY) {
+        memcpy(out, s_scanResults, sizeof(NetNetwork) * s_scanCount);
+        count = s_scanCount;
+        s_scanPhase = PHASE_IDLE;                         // next call starts a fresh scan
+        state = NET_SCAN_DONE;
+    } else if (s_scanPhase == PHASE_RUNNING) {
+        if (esp_timer_get_time() - s_scanStarted > SCAN_TIMEOUT_US) {
+            s_scanPhase = PHASE_IDLE;
+            state = NET_SCAN_FAILED;
+        }
+    } else if (esp_wifi_scan_start(nullptr, false) == ESP_OK) {
+        s_scanPhase = PHASE_RUNNING;
+        s_scanStarted = esp_timer_get_time();
+    } else {
+        state = NET_SCAN_FAILED;
+    }
+    xSemaphoreGive(s_scanMutex);
+    return state;
+}
