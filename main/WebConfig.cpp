@@ -1,6 +1,6 @@
 // WebConfig.cpp
-// After netBegin() and the poll task have taken their copies, only the HTTP server task
-// changes g_settings. Changes take effect after the reboot that follows a save.
+// Settings are read and changed through settingsGetCopy()/settingsCommit(), because the
+// touch screen can save too. Changes take effect after the reboot that follows a save.
 #include "WebConfig.h"
 #include "NetManager.h"
 #include "PollTask.h"
@@ -56,7 +56,8 @@ esp_err_t handleRoot(httpd_req_t* req) {
 }
 
 esp_err_t handleGetSettings(httpd_req_t* req) {
-    const Settings& s = g_settings;
+    Settings s;
+    settingsGetCopy(s);
     cJSON* doc = cJSON_CreateObject();
     cJSON_AddStringToObject(doc, "wifiSsid", s.wifiSsid);
     cJSON_AddStringToObject(doc, "wifiPass", "");              // never sent back
@@ -157,22 +158,13 @@ bool readFloat(const cJSON* in, const char* key, float lo, float hi, float& dst)
     return true;
 }
 
-// A blank password keeps the saved one, but only for the same network
 const char* applyWifi(const cJSON* in, Settings& s) {
     char ssid[sizeof(s.wifiSsid)];
     char pass[sizeof(s.wifiPass)] = "";
     strlcpy(ssid, s.wifiSsid, sizeof(ssid));
     if (!readText(in, "wifiSsid", ssid, sizeof(ssid))) return "WiFi name is too long";
     if (!readText(in, "wifiPass", pass, sizeof(pass))) return "WiFi password is too long";
-
-    size_t passLength = strlen(pass);
-    if (passLength > 0 && passLength < 8) return "WiFi password must be at least 8 characters";
-
-    bool sameNetwork = strcmp(ssid, s.wifiSsid) == 0;
-    if (passLength > 0 || !sameNetwork) strlcpy(s.wifiPass, pass, sizeof(s.wifiPass));
-    strlcpy(s.wifiSsid, ssid, sizeof(s.wifiSsid));
-    if (ssid[0] == '\0') s.wifiPass[0] = '\0';
-    return nullptr;
+    return settingsApplyWifi(s, ssid, pass);
 }
 
 const char* applyInverter(const cJSON* in, Settings& s) {
@@ -212,16 +204,14 @@ void scheduleReboot() {
 
 // Validates everything before changing anything
 esp_err_t applyAndSave(httpd_req_t* req, const cJSON* in) {
-    Settings next = g_settings;
+    Settings next;
+    settingsGetCopy(next);
     const char* error = applyWifi(in, next);
     if (!error) error = applyInverter(in, next);
     if (!error) error = applyBatteryAndDevice(in, next);
     if (error) return sendError(req, "400 Bad Request", error);
 
-    Settings previous = g_settings;
-    g_settings = next;
-    if (!settingsSave()) {
-        g_settings = previous;
+    if (!settingsCommit(next)) {
         return sendError(req, "500 Internal Server Error", "Could not write settings");
     }
     ESP_LOGI(TAG_WEB, "Settings saved, rebooting");

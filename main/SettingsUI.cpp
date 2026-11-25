@@ -1,0 +1,409 @@
+// SettingsUI.cpp - three columns above y=320 so the on-screen keyboard never hides a text box
+#include "SettingsUI.h"
+#include "Board.h"
+#include "NetManager.h"
+#include "Settings.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "esp_log.h"
+#include "esp_system.h"
+#include "lwip/sockets.h"
+
+namespace {
+
+const char* TAG_SETTINGS = "settings_ui";
+
+const uint32_t COL_BG    = 0x101820;
+const uint32_t COL_TEXT  = 0xffffff;
+const uint32_t COL_MUTED = 0x9ca3af;
+const uint32_t COL_ERROR = 0xef4444;
+const uint32_t COL_OK    = 0x4caf50;
+const uint32_t COL_RED   = 0xb91c1c;
+
+const lv_coord_t COLUMN_X[3] = {16, 357, 698};
+const lv_coord_t COLUMN_W = 310;
+const lv_coord_t ROW_Y[4] = {108, 164, 220, 276};
+const lv_coord_t KEYBOARD_H = 270;                     // top edge ends up at y = 330
+const uint32_t   TICK_MS = 500;
+const uint32_t   REBOOT_DELAY_MS = 1500;
+
+enum SaveState : uint8_t { SAVE_IDLE, SAVE_BUSY, SAVE_DONE, SAVE_FAILED };
+
+lv_obj_t* s_screen;            // nullptr while the dashboard is showing
+lv_obj_t* s_dashboard;
+lv_timer_t* s_timer;
+lv_obj_t* s_networkList;
+lv_obj_t* s_ssid;
+lv_obj_t* s_pass;
+lv_obj_t* s_type;
+lv_obj_t* s_ip;
+lv_obj_t* s_port;
+lv_obj_t* s_unit;
+lv_obj_t* s_capacity;
+lv_obj_t* s_poll;
+lv_obj_t* s_brightness;
+lv_obj_t* s_brightnessLabel;
+lv_obj_t* s_message;
+lv_obj_t* s_keyboard;
+
+NetNetwork s_networks[NET_SCAN_MAX];
+int        s_networkCount = 0;
+bool       s_scanning = false;
+uint8_t    s_savedBrightness = 80;     // restored when leaving without saving
+
+Settings           s_pending;                          // owned by the save task while busy
+volatile SaveState s_saveState = SAVE_IDLE;
+
+bool saving() { return s_saveState == SAVE_BUSY || s_saveState == SAVE_DONE; }
+
+void showMessage(const char* text, uint32_t color) {
+    lv_label_set_text(s_message, text);
+    lv_obj_set_style_text_color(s_message, lv_color_hex(color), 0);
+}
+
+void hideKeyboard() {
+    lv_obj_add_flag(s_keyboard, LV_OBJ_FLAG_HIDDEN);
+}
+
+// ---- Saving (flash writes happen outside the LVGL task) ------------------
+
+void saveTask(void*) {
+    bool good = settingsCommit(s_pending);
+    memset(&s_pending, 0, sizeof(s_pending));          // held the WiFi password
+    s_saveState = good ? SAVE_DONE : SAVE_FAILED;
+    if (good) {
+        vTaskDelay(pdMS_TO_TICKS(REBOOT_DELAY_MS));
+        esp_restart();
+    }
+    vTaskDelete(nullptr);
+}
+
+void startSave() {
+    s_saveState = SAVE_BUSY;
+    showMessage("Saving...", COL_TEXT);
+    if (xTaskCreatePinnedToCore(saveTask, "ui_save", 4 * 1024, nullptr, 2, nullptr, 0) != pdPASS) {
+        s_saveState = SAVE_IDLE;
+        showMessage("Could not start saving", COL_ERROR);
+    }
+}
+
+// ---- Reading the form ----------------------------------------------------
+
+bool parseInt(const char* text, long lo, long hi, long& out) {
+    char* end = nullptr;
+    long value = strtol(text, &end, 10);
+    if (end == text || *end != '\0' || value < lo || value > hi) return false;
+    out = value;
+    return true;
+}
+
+const char* readInverter(Settings& s) {
+    s.inverterType = (uint8_t)lv_dropdown_get_selected(s_type);   // list order matches InverterType
+
+    const char* ip = lv_textarea_get_text(s_ip);
+    in_addr parsed;
+    if (strlen(ip) >= sizeof(s.inverterIp) || inet_pton(AF_INET, ip, &parsed) != 1)
+        return "Inverter IP is not a valid address";
+    strlcpy(s.inverterIp, ip, sizeof(s.inverterIp));
+
+    long value;
+    if (!parseInt(lv_textarea_get_text(s_port), 1, 65535, value)) return "Port must be 1 to 65535";
+    s.inverterPort = (uint16_t)value;
+    if (!parseInt(lv_textarea_get_text(s_unit), 1, 247, value)) return "Unit ID must be 1 to 247";
+    s.modbusUnitId = (uint8_t)value;
+    return nullptr;
+}
+
+const char* readForm(Settings& s) {
+    const char* error = settingsApplyWifi(s, lv_textarea_get_text(s_ssid), lv_textarea_get_text(s_pass));
+    if (!error) error = readInverter(s);
+    if (error) return error;
+
+    const char* text = lv_textarea_get_text(s_capacity);
+    char* end = nullptr;
+    float capacity = strtof(text, &end);
+    if (end == text || *end != '\0' || !(capacity >= 0.5f && capacity <= 500.0f))
+        return "Capacity must be 0.5 to 500 kWh";
+    s.batteryCapacityKwh = capacity;
+
+    long seconds;
+    if (!parseInt(lv_textarea_get_text(s_poll), 1, 60, seconds)) return "Poll interval must be 1 to 60 seconds";
+    s.pollSeconds = (uint8_t)seconds;
+    s.backlightPct = (uint8_t)lv_slider_get_value(s_brightness);
+    return nullptr;
+}
+
+// ---- Events --------------------------------------------------------------
+
+void closeScreen() {
+    boardSetBacklightPct(s_savedBrightness);           // discard an unsaved preview
+    lv_timer_del(s_timer);
+    lv_scr_load(s_dashboard);
+    lv_obj_del_async(s_screen);                        // we may be inside one of its events
+    s_screen = nullptr;
+    s_scanning = false;
+}
+
+void onBack(lv_event_t*) {
+    if (!saving()) closeScreen();
+}
+
+void onSave(lv_event_t*) {
+    if (saving()) return;
+    hideKeyboard();
+    settingsGetCopy(s_pending);                        // keeps fields this screen does not show
+    const char* error = readForm(s_pending);
+    if (error) showMessage(error, COL_ERROR);
+    else       startSave();
+}
+
+void onResetAnswer(lv_event_t* e) {
+    lv_obj_t* box = lv_event_get_current_target(e);
+    const char* button = lv_msgbox_get_active_btn_text(box);
+    if (button && strcmp(button, "Reset") == 0 && !saving()) {
+        settingsGetCopy(s_pending);                    // saved values, not the unsaved form
+        s_pending.wifiSsid[0] = '\0';
+        s_pending.wifiPass[0] = '\0';
+        startSave();
+    }
+    lv_msgbox_close_async(box);
+}
+
+void onReset(lv_event_t*) {
+    if (saving()) return;
+    hideKeyboard();
+    static const char* buttons[] = {"Reset", "Cancel", ""};
+    lv_obj_t* box = lv_msgbox_create(NULL, "Reset to AP setup mode?",
+        "The saved WiFi network is forgotten and the display restarts. Other saved settings are kept.",
+        buttons, false);
+    lv_obj_set_width(box, 520);
+    lv_obj_center(box);
+    lv_obj_add_event_cb(box, onResetAnswer, LV_EVENT_VALUE_CHANGED, NULL);
+}
+
+void onScan(lv_event_t*) {
+    if (saving()) return;
+    hideKeyboard();
+    s_scanning = true;
+    showMessage("Scanning for networks...", COL_TEXT);
+}
+
+void fillNetworkList() {
+    static char options[40 + NET_SCAN_MAX * 34];
+    size_t used = snprintf(options, sizeof(options), "%d found - choose one", s_networkCount);
+    for (int i = 0; i < s_networkCount; i++) {
+        char name[sizeof(s_networks[i].ssid)];
+        strlcpy(name, s_networks[i].ssid, sizeof(name));
+        for (char* p = name; *p; p++) if (*p == '\n') *p = ' ';   // '\n' separates options
+        used += snprintf(options + used, sizeof(options) - used, "\n%s", name);
+    }
+    lv_dropdown_set_options(s_networkList, options);
+    lv_dropdown_set_selected(s_networkList, 0);
+}
+
+void onNetworkChosen(lv_event_t*) {
+    int index = (int)lv_dropdown_get_selected(s_networkList) - 1;   // entry 0 is the prompt
+    if (index < 0 || index >= s_networkCount) return;
+    lv_textarea_set_text(s_ssid, s_networks[index].ssid);
+    lv_textarea_set_text(s_pass, "");
+}
+
+void onTypeChanged(lv_event_t*) {
+    char unit[4];
+    snprintf(unit, sizeof(unit), "%u",
+             (unsigned)settingsDefaultUnitId((uint8_t)lv_dropdown_get_selected(s_type)));
+    lv_textarea_set_text(s_unit, unit);
+}
+
+void onTextBox(lv_event_t* e) {
+    lv_obj_t* box = lv_event_get_target(e);
+    bool text = box == s_ssid || box == s_pass;
+    lv_keyboard_set_mode(s_keyboard, text ? LV_KEYBOARD_MODE_TEXT_LOWER : LV_KEYBOARD_MODE_NUMBER);
+    lv_keyboard_set_textarea(s_keyboard, box);
+    lv_obj_clear_flag(s_keyboard, LV_OBJ_FLAG_HIDDEN);
+}
+
+void onKeyboardDone(lv_event_t*) {
+    hideKeyboard();
+}
+
+void showBrightnessValue() {
+    char buf[24];
+    snprintf(buf, sizeof(buf), "Brightness %d%%", (int)lv_slider_get_value(s_brightness));
+    lv_label_set_text(s_brightnessLabel, buf);
+}
+
+void onBrightness(lv_event_t*) {
+    showBrightnessValue();
+    boardSetBacklightPct((uint8_t)lv_slider_get_value(s_brightness));   // live preview
+}
+
+// Runs in the LVGL task
+void onTick(lv_timer_t*) {
+    if (s_scanning) {
+        // netScan() does not wait for the scan to finish
+        NetScanState state = netScan(s_networks, s_networkCount);
+        if (state == NET_SCAN_DONE) {
+            s_scanning = false;
+            fillNetworkList();
+            showMessage("Scan complete. Choose a network from the list.", COL_TEXT);
+        } else if (state == NET_SCAN_FAILED) {
+            s_scanning = false;
+            showMessage("Could not scan. Try again in a few seconds.", COL_ERROR);
+        }
+    }
+    if (s_saveState == SAVE_DONE) {
+        showMessage("Saved. Restarting...", COL_OK);
+    } else if (s_saveState == SAVE_FAILED) {
+        s_saveState = SAVE_IDLE;
+        showMessage("Could not write settings", COL_ERROR);
+    }
+}
+
+// ---- Building the screen -------------------------------------------------
+
+lv_obj_t* createLabel(const char* text, const lv_font_t* font, uint32_t color,
+                      lv_coord_t x, lv_coord_t y) {
+    lv_obj_t* label = lv_label_create(s_screen);
+    lv_label_set_text(label, text);
+    lv_obj_set_style_text_font(label, font, 0);
+    lv_obj_set_style_text_color(label, lv_color_hex(color), 0);
+    lv_obj_set_pos(label, x, y);
+    return label;
+}
+
+lv_obj_t* createButton(const char* text, lv_coord_t x, lv_coord_t y, lv_coord_t w,
+                       lv_event_cb_t callback) {
+    lv_obj_t* button = lv_btn_create(s_screen);
+    lv_obj_set_pos(button, x, y);
+    lv_obj_set_size(button, w, 46);
+    lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, NULL);
+    lv_obj_t* label = lv_label_create(button);
+    lv_label_set_text(label, text);
+    lv_obj_set_style_text_font(label, &lv_font_montserrat_20, 0);
+    lv_obj_center(label);
+    return button;
+}
+
+lv_obj_t* createTextBox(lv_coord_t x, lv_coord_t y, lv_coord_t w, uint32_t maxLength,
+                        const char* accepted, const char* value) {
+    lv_obj_t* box = lv_textarea_create(s_screen);
+    lv_textarea_set_one_line(box, true);
+    lv_textarea_set_max_length(box, maxLength);
+    if (accepted) lv_textarea_set_accepted_chars(box, accepted);
+    lv_textarea_set_text(box, value);
+    lv_obj_set_pos(box, x, y);
+    lv_obj_set_width(box, w);
+    lv_obj_add_event_cb(box, onTextBox, LV_EVENT_CLICKED, NULL);
+    return box;
+}
+
+// A caption on the left of a column with its number box on the right
+lv_obj_t* createNumberRow(int column, int row, const char* caption, uint32_t maxLength,
+                          const char* accepted, const char* value) {
+    createLabel(caption, &lv_font_montserrat_20, COL_MUTED, COLUMN_X[column], ROW_Y[row] + 8);
+    return createTextBox(COLUMN_X[column] + 140, ROW_Y[row], COLUMN_W - 140, maxLength, accepted, value);
+}
+
+lv_obj_t* createDropdown(lv_coord_t x, lv_coord_t y, lv_coord_t w, const char* options,
+                         lv_event_cb_t callback) {
+    lv_obj_t* list = lv_dropdown_create(s_screen);
+    lv_dropdown_set_options(list, options);
+    lv_obj_set_pos(list, x, y);
+    lv_obj_set_width(list, w);
+    lv_obj_add_event_cb(list, callback, LV_EVENT_VALUE_CHANGED, NULL);
+    return list;
+}
+
+void createWifiColumn(const Settings& s) {
+    createLabel("WiFi", &lv_font_montserrat_20, COL_TEXT, COLUMN_X[0], 74);
+    createButton("Scan for networks", COLUMN_X[0], ROW_Y[0] - 4, COLUMN_W, onScan);
+    s_networkList = createDropdown(COLUMN_X[0], ROW_Y[1], COLUMN_W, "Not scanned yet", onNetworkChosen);
+    s_ssid = createTextBox(COLUMN_X[0], ROW_Y[2], COLUMN_W, 32, nullptr, s.wifiSsid);
+    lv_textarea_set_placeholder_text(s_ssid, "Network name");
+    s_pass = createTextBox(COLUMN_X[0], ROW_Y[3], COLUMN_W, 64, nullptr, "");
+    lv_textarea_set_password_mode(s_pass, true);
+    lv_textarea_set_placeholder_text(s_pass, "Password (blank keeps saved)");
+}
+
+void createInverterColumn(const Settings& s) {
+    createLabel("Inverter", &lv_font_montserrat_20, COL_TEXT, COLUMN_X[1], 74);
+    createLabel("Type", &lv_font_montserrat_20, COL_MUTED, COLUMN_X[1], ROW_Y[0] + 8);
+    s_type = createDropdown(COLUMN_X[1] + 140, ROW_Y[0], COLUMN_W - 140,
+                            "Sigenergy\nDeye\nGoodWe\nSimulation", onTypeChanged);
+    lv_dropdown_set_selected(s_type, s.inverterType);
+
+    char buf[8];
+    s_ip = createNumberRow(1, 1, "IP address", 15, "0123456789.", s.inverterIp);
+    snprintf(buf, sizeof(buf), "%u", (unsigned)s.inverterPort);
+    s_port = createNumberRow(1, 2, "Port", 5, "0123456789", buf);
+    snprintf(buf, sizeof(buf), "%u", (unsigned)s.modbusUnitId);
+    s_unit = createNumberRow(1, 3, "Unit ID", 3, "0123456789", buf);
+}
+
+void createBatteryColumn(const Settings& s) {
+    createLabel("Battery and updates", &lv_font_montserrat_20, COL_TEXT, COLUMN_X[2], 74);
+    char buf[16];
+    snprintf(buf, sizeof(buf), "%g", (double)s.batteryCapacityKwh);
+    s_capacity = createNumberRow(2, 0, "Capacity kWh", 7, "0123456789.", buf);
+    snprintf(buf, sizeof(buf), "%u", (unsigned)s.pollSeconds);
+    s_poll = createNumberRow(2, 1, "Poll seconds", 2, "0123456789", buf);
+}
+
+void createLowerArea(const Settings& s) {
+    s_message = createLabel("", &lv_font_montserrat_20, COL_TEXT, 16, 348);
+
+    s_brightnessLabel = createLabel("", &lv_font_montserrat_20, COL_TEXT, 16, 410);
+    s_brightness = lv_slider_create(s_screen);
+    lv_obj_set_pos(s_brightness, 240, 416);
+    lv_obj_set_size(s_brightness, 720, 14);
+    lv_slider_set_range(s_brightness, 5, 100);
+    lv_slider_set_value(s_brightness, s.backlightPct, LV_ANIM_OFF);
+    lv_obj_add_event_cb(s_brightness, onBrightness, LV_EVENT_VALUE_CHANGED, NULL);
+    showBrightnessValue();
+
+    lv_obj_t* reset = createButton("Reset to AP setup mode", 16, 490, 320, onReset);
+    lv_obj_set_style_bg_color(reset, lv_color_hex(COL_RED), 0);
+    createLabel("Save restarts the display to apply changes. Back discards them.",
+                &lv_font_montserrat_14, COL_MUTED, 16, 566);
+}
+
+void createKeyboard() {
+    s_keyboard = lv_keyboard_create(s_screen);         // created last so it is on top
+    lv_obj_set_size(s_keyboard, 1024, KEYBOARD_H);
+    lv_obj_add_event_cb(s_keyboard, onKeyboardDone, LV_EVENT_READY, NULL);
+    lv_obj_add_event_cb(s_keyboard, onKeyboardDone, LV_EVENT_CANCEL, NULL);
+    hideKeyboard();
+}
+
+}  // namespace
+
+void settingsUiOpen() {
+    if (s_screen) return;
+    Settings s;
+    settingsGetCopy(s);
+    s_savedBrightness = s.backlightPct;
+
+    s_dashboard = lv_scr_act();
+    s_screen = lv_obj_create(NULL);
+    lv_obj_set_style_bg_color(s_screen, lv_color_hex(COL_BG), 0);
+    lv_obj_clear_flag(s_screen, LV_OBJ_FLAG_SCROLLABLE);
+
+    createButton("Back", 16, 10, 120, onBack);
+    createLabel("Settings", &lv_font_montserrat_28, COL_TEXT, 452, 18);
+    createButton("Save", 888, 10, 120, onSave);
+    createWifiColumn(s);
+    createInverterColumn(s);
+    createBatteryColumn(s);
+    createLowerArea(s);
+    createKeyboard();
+    memset(&s, 0, sizeof(s));                          // held the WiFi password
+
+    s_timer = lv_timer_create(onTick, TICK_MS, NULL);
+    lv_scr_load(s_screen);
+    ESP_LOGI(TAG_SETTINGS, "Opened. Free: internal %u KB, PSRAM %u KB",
+             (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) / 1024),
+             (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
+}

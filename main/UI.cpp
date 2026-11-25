@@ -3,6 +3,7 @@
 #include "Inverter.h"
 #include "NetManager.h"
 #include "PollTask.h"
+#include "SettingsUI.h"
 #include "esp_memory_utils.h"
 #include <math.h>
 #include <stdio.h>
@@ -92,17 +93,21 @@ void createSocTile(lv_obj_t* parent, int col, int row) {
     lv_obj_center(s_socValue);
 }
 
+void onGearClicked(lv_event_t*) {
+    settingsUiOpen();
+}
+
 void createHeader(lv_obj_t* scr) {
     lv_obj_t* name = createLabel(scr, g_settings.deviceName, &lv_font_montserrat_28, COL_TEXT);
     lv_obj_align(name, LV_ALIGN_TOP_LEFT, 16, 16);
     lv_obj_set_width(name, 400);                 // leave room for the memory readout
     lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
 
-    // No action yet: the settings screen does not exist
     lv_obj_t* gear = lv_btn_create(scr);
     lv_obj_set_size(gear, 56, 48);
     lv_obj_align(gear, LV_ALIGN_TOP_RIGHT, -12, 8);
     lv_obj_set_style_bg_color(gear, lv_color_hex(0x4a5568), 0);
+    lv_obj_add_event_cb(gear, onGearClicked, LV_EVENT_CLICKED, NULL);
 
     lv_obj_t* icon = createLabel(gear, LV_SYMBOL_SETTINGS, &lv_font_montserrat_28, COL_TEXT);
     lv_obj_center(icon);

@@ -72,12 +72,14 @@ Put this in boardInit() in Board.cpp. Nothing else goes in Board.
 ## Backlight (CONFIRMED from Waveshare source code)
 - On/off: expander IO2, digital. wavesahre_rgb_lcd_bl_on() is IO_EXTENSION_Output(IO_EXTENSION_IO_2, 1);
   wavesahre_rgb_lcd_bl_off() is the same with 0. (The function name spelling is Waveshare's; keep it.)
-- Brightness: IO_EXTENSION_Pwm_Output(uint8_t percent) takes 0..100 PERCENT (never 0..255). It caps at 97 internally
+- Brightness: IO_EXTENSION_Pwm_Output(value) takes 0..100 and is INVERTED: 0 = brightest, higher = darker
+  (Waveshare slider examples pass 100 - brightness). It caps at 97 internally so the screen cannot go off.
   (higher would turn the screen off) and writes a 0..255 duty to expander register 0x05.
 - touch_gt911_init() already writes the expander outputs, so IO2 goes high early. boardInit() ends with boardBlOn().
 - NEVER call boardBlOff() / wavesahre_rgb_lcd_bl_off() or write IO2 low except from an explicit user action
   (screen-off button or timeout). Do NOT turn the backlight off at startup "to avoid a black screen".
-- boardSetBacklightPct(pct) clamps to 5..100 and calls IO_EXTENSION_Pwm_Output(pct). The Settings slider range is 5..100.
+- boardSetBacklightPct(pct) takes ordinary brightness (100 = brightest), clamps to 5..100, then inverts.
+  The Settings slider range is 5..100.
 - IO_EXTENSION_Output() does a read-modify-write on a cached byte (Last_io_value). Call IO_EXTENSION_* from one context
   at a time (setup, or the LVGL task). Never call it from the poll task.
 - Do not call IO_EXTENSION_Init() or DEV_I2C_Init() yourself; touch_gt911_init() already does.
@@ -106,7 +108,8 @@ Each driver converts the inverter's own convention to this one.
                         one file each, NO per-driver header. Each file defines its class inside an anonymous namespace
                         and exposes one factory function declared in Inverter.h (createDeyeDriver etc.).
 - PollTask.h/.cpp     : FreeRTOS task on core 0 polling the selected driver every N seconds   [DONE]
-- UI.h/.cpp           : LVGL dashboard + settings screen
+- UI.h/.cpp           : LVGL dashboard
+- SettingsUI.h/.cpp   : LVGL touch settings screen
 
 ## Reference implementation
 The Arduino project in ..\BatteryInverterDisplayLargeTouch is the reference for behaviour (Settings, Inverter,

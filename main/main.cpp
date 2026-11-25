@@ -1,4 +1,4 @@
-// main.cpp - stage 4: dashboard, WiFi with setup AP, web config
+// main.cpp - stage 5: dashboard, touch settings, WiFi with setup AP, web config
 #include "Board.h"
 #include "NetManager.h"
 #include "PollTask.h"
@@ -87,6 +87,8 @@ extern "C" void app_main(void) {
 
     if (lvgl_port_lock(-1)) {
         uiInit();
+        // inside the lock: the IO expander shares the I2C bus used by the LVGL task
+        boardSetBacklightPct(g_settings.backlightPct);
         lvgl_port_unlock();
     }
     logMemory();                       // heap after building the dashboard

@@ -36,6 +36,15 @@ bool        settingsLoad();                  // fills g_settings; returns false 
 bool        settingsSave();
 void        settingsReset();                 // erase NVS and restore defaults in g_settings
 
+// The web server and the touch screen both change settings. Use these once tasks are
+// running. settingsCommit() writes flash, so never call it from the LVGL task.
+void        settingsGetCopy(Settings& out);
+bool        settingsCommit(const Settings& next);    // replace and save; keeps old values on failure
+
+// Applies a WiFi name/password edit to s. A blank password keeps the saved one, but
+// only for the same network. Returns an error message, or nullptr when accepted.
+const char* settingsApplyWifi(Settings& s, const char* ssid, const char* pass);
+
 uint8_t     settingsDefaultUnitId(uint8_t inverterType);
 const char* inverterTypeName(uint8_t inverterType);
 

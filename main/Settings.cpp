@@ -1,9 +1,13 @@
 // Settings.cpp
 #include "Settings.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "nvs.h"
 #include <string.h>
 
 Settings g_settings;
+
+static SemaphoreHandle_t s_mutex;     // created by settingsLoad(), before other tasks start
 
 static const char* NVS_NS = "invdisp";
 
@@ -81,6 +85,8 @@ static esp_err_t writeFloat(nvs_handle_t h, const char* key, float value) {
 }
 
 bool settingsLoad() {
+    if (!s_mutex) s_mutex = xSemaphoreCreateMutex();
+    configASSERT(s_mutex);
     settingsDefaults(g_settings);
 
     nvs_handle_t h;
@@ -139,4 +145,33 @@ void settingsReset() {
         nvs_close(h);
     }
     settingsDefaults(g_settings);
+}
+
+void settingsGetCopy(Settings& out) {
+    xSemaphoreTake(s_mutex, portMAX_DELAY);
+    out = g_settings;
+    xSemaphoreGive(s_mutex);
+}
+
+bool settingsCommit(const Settings& next) {
+    xSemaphoreTake(s_mutex, portMAX_DELAY);
+    Settings previous = g_settings;
+    g_settings = next;
+    bool good = settingsSave();
+    if (!good) g_settings = previous;
+    xSemaphoreGive(s_mutex);
+    return good;
+}
+
+const char* settingsApplyWifi(Settings& s, const char* ssid, const char* pass) {
+    if (strlen(ssid) >= sizeof(s.wifiSsid)) return "WiFi name is too long";
+    size_t passLength = strlen(pass);
+    if (passLength >= sizeof(s.wifiPass)) return "WiFi password is too long";
+    if (passLength > 0 && passLength < 8) return "WiFi password must be at least 8 characters";
+
+    bool sameNetwork = strcmp(ssid, s.wifiSsid) == 0;
+    if (passLength > 0 || !sameNetwork) copyStr(s.wifiPass, sizeof(s.wifiPass), pass);
+    if (!sameNetwork) copyStr(s.wifiSsid, sizeof(s.wifiSsid), ssid);
+    if (s.wifiSsid[0] == '\0') s.wifiPass[0] = '\0';
+    return nullptr;
 }

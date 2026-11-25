@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS main.cpp Board.cpp UI.cpp NetManager.cpp CaptiveDns.cpp WebConfig.cpp
+    SRCS main.cpp Board.cpp UI.cpp SettingsUI.cpp NetManager.cpp CaptiveDns.cpp WebConfig.cpp
          Settings.cpp Inverter.cpp InvSim.cpp InvDeye.cpp InvGoodWe.cpp InvSigenergy.cpp
          PollTask.cpp
     INCLUDE_DIRS .

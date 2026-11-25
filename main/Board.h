@@ -13,8 +13,8 @@ void boardInit();
 void boardBlOn();
 void boardBlOff();
 
-// Brightness 0..100 percent via the expander PWM register. Clamped to 5..100 so the
-// screen can never be dimmed to black by mistake. (Waveshare caps it at 97 internally.)
+// Brightness percent via the expander PWM register, clamped to 5..100 so the screen can
+// never be dimmed to black by mistake. 100 = brightest (the hardware value is inverted).
 void boardSetBacklightPct(uint8_t pct);
 
 #endif // BOARD_H

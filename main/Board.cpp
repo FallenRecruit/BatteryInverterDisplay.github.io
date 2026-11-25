@@ -24,5 +24,6 @@ void boardBlOff() {
 void boardSetBacklightPct(uint8_t pct) {
     if (pct > 100) pct = 100;
     if (pct < 5) pct = 5;             // never dim to black
-    IO_EXTENSION_Pwm_Output(pct);     // takes 0..100 percent (NOT 0..255)
+    // Waveshare slider examples pass 100 - brightness: 0 = full, higher = darker
+    IO_EXTENSION_Pwm_Output(100 - pct);
 }
