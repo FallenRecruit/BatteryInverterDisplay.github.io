@@ -1,0 +1,214 @@
+# Project: Battery Inverter Live Status Display (ESP-IDF port)
+
+Live status display for home battery inverters (Sigenergy, Deye, GoodWe) on a
+Waveshare ESP32-S3-Touch-LCD-7B (1024x600). Everything is configured on the device
+(touch UI and web page). Nothing is hardcoded.
+
+## RULES FOR THE AI AGENT (read first)
+1. Do ONE stage at a time (the user tells you which). After every change run `idf.py build` and fix errors.
+2. Make small edits. Do not rewrite files that already work.
+3. NEVER invent GPIO pins, register addresses, function names, config options or library APIs. Check ESP-IDF
+   function and CONFIG_ names against the installed 5.5.5 sources. If unsure, STOP and ask the user.
+4. Do NOT edit the Waveshare driver files in components/waveshare without asking.
+5. Keep functions short, names clear, comments only for non-obvious logic.
+6. No blocking calls in the LVGL task (WiFi and flash work belongs in other tasks). No std::string in hot paths.
+7. Use LVGL v8 API ONLY. Never use v9 functions (lv_display_*, lv_screen_*, etc.).
+8. Do NOT work ahead. Only create the files the current stage asks for.
+9. ESP-IDF only: no Arduino code or libraries. The one exception is components/waveshare/arduino_shim/Arduino.h,
+   our own three-function stand-in so the unchanged gt911.cpp compiles.
+10. At the end of each stage print: files changed, how to test, anything the user must do by hand.
+11. Ask before anything downloads (including IDF component manager dependencies).
+
+## Hardware facts (taken from Waveshare headers, do not change)
+- ESP32-S3, 16 MB flash, 8 MB OPI PSRAM. 7" RGB panel 1024x600, RGB565 (16 bit), pixel clock 30 MHz.
+- Touch: GT911 on I2C (SDA = GPIO8, SCL = GPIO9, I2C_NUM_0, 400 kHz), INT = GPIO4, reset via IO expander.
+- IO expander ("IO_EXTENSION", I2C address 0x24, NOT a CH422G): registers Mode 0x02, Output 0x03, Input 0x04,
+  PWM 0x05, ADC 0x06. Pins: IO1 = touch reset, IO2 = backlight control, IO3 = LCD reset,
+  IO4 = SD card CS, IO5 = USB/CAN select (0 = USB, 1 = CAN). Never write IO5 yourself; leave it as the Waveshare init sets it.
+- The panel has no direct backlight/reset/DISP GPIO (all are -1 in rgb_lcd_port.h). Backlight goes only through the expander.
+- GPIOs used by the display/touch (never use them for anything else):
+  0,1,2,3,4,5,7,8,9,10,14,17,18,21,38,39,40,41,42,45,46,47,48. GPIO 35-37 are PSRAM. Do not use any other GPIO at all in this project.
+- The Waveshare driver owns the I2C bus on GPIO8/9. Do NOT call Wire.begin() and do not create another I2C bus.
+
+## Toolchain
+- ESP-IDF 5.5.5 at C:\Users\Fallen\esp-idf-v5.5.5. Not on the permanent PATH; in each PowerShell session:
+  `. C:\Users\Fallen\esp-idf-v5.5.5\export.ps1`
+- Build: `idf.py -B C:\Users\Fallen\idf-build\inverter build` (build output stays out of Nextcloud and paths stay short).
+  Flash: same -B plus `-p COM9 flash`. Serial log is on COM9 at 115200.
+- sdkconfig.defaults is the source of truth. sdkconfig is generated: delete it after changing the defaults.
+- Required for screen stability (do not remove without asking): XIP from PSRAM, 64-byte data cache line,
+  LCD_RGB_RESTART_IN_VSYNC, app_main pinned to core 1 (the LCD interrupt runs on the core that creates the panel).
+- LVGL 8.4.0 is vendored in components/lvgl. Its config is components/lv_conf.h (LVGL heap in PSRAM,
+  Montserrat 14, 20, 28, 48 enabled).
+- ArduinoJson is not used until the user approves a JSON library for the network stage.
+
+## Waveshare driver files (copied unchanged into components/waveshare)
+gt911.cpp/.h, i2c.cpp/.h, io_extension.cpp/.h, lvgl_port.cpp/.h, rgb_lcd_port.cpp/.h, touch.cpp/.h
+Keep 30 MHz pixel clock and the 10-line bounce buffer. Under Arduino, 20 lines, 0 lines and 24 MHz were all worse.
+
+### Include rules (important)
+- gt911.h has NO include guard. Include ONLY "lvgl_port.h" in our own files. NEVER include gt911.h directly.
+- Do not define a macro or variable called TAG (the Waveshare code uses it). Use names such as TAG_NET.
+
+### Board init sequence (copy exactly, order matters)
+    static esp_lcd_panel_handle_t panel = NULL;
+    static esp_lcd_touch_handle_t tp = NULL;
+    tp    = touch_gt911_init();
+    panel = waveshare_esp32_s3_rgb_lcd_init();
+    ESP_ERROR_CHECK(lvgl_port_init(panel, tp));
+Put this in boardInit() in Board.cpp. Nothing else goes in Board.
+
+### LVGL port facts (lvgl_port.h)
+- Anti-tearing mode 3 (2 RGB frame buffers in PSRAM + LVGL direct mode). Rotation 0. Leave as is.
+- The LVGL task runs on core 1, priority 2, stack 6 KB. ONE ALLOWED EDIT: raise LVGL_PORT_TASK_STACK_SIZE to (12 * 1024)
+  before building the settings screen.
+- Locking: lvgl_port_lock(-1) blocks until the mutex is free (the demo uses -1; the header comment is misleading).
+  lvgl_port_unlock() releases it.
+- Any LVGL call from app_main, the web server, the poll task or any non-LVGL task MUST be between
+  lvgl_port_lock(-1) and lvgl_port_unlock().
+- LVGL event callbacks and lv_timer callbacks already run inside the LVGL task. Do NOT lock inside them.
+- The poll task must never call LVGL. It writes InverterData; the UI reads it from an lv_timer.
+
+## Backlight (CONFIRMED from Waveshare source code)
+- On/off: expander IO2, digital. wavesahre_rgb_lcd_bl_on() is IO_EXTENSION_Output(IO_EXTENSION_IO_2, 1);
+  wavesahre_rgb_lcd_bl_off() is the same with 0. (The function name spelling is Waveshare's; keep it.)
+- Brightness: IO_EXTENSION_Pwm_Output(uint8_t percent) takes 0..100 PERCENT (never 0..255). It caps at 97 internally
+  (higher would turn the screen off) and writes a 0..255 duty to expander register 0x05.
+- touch_gt911_init() already writes the expander outputs, so IO2 goes high early. boardInit() ends with boardBlOn().
+- NEVER call boardBlOff() / wavesahre_rgb_lcd_bl_off() or write IO2 low except from an explicit user action
+  (screen-off button or timeout). Do NOT turn the backlight off at startup "to avoid a black screen".
+- boardSetBacklightPct(pct) clamps to 5..100 and calls IO_EXTENSION_Pwm_Output(pct). The Settings slider range is 5..100.
+- IO_EXTENSION_Output() does a read-modify-write on a cached byte (Last_io_value). Call IO_EXTENSION_* from one context
+  at a time (setup, or the LVGL task). Never call it from the poll task.
+- Do not call IO_EXTENSION_Init() or DEV_I2C_Init() yourself; touch_gt911_init() already does.
+- Do not use PWM/ledc on any ESP32 GPIO for the backlight.
+
+## Goal: values to show
+Grid import/export (kW), Solar production (kW), Battery SoC (%), Battery charge/discharge (kW),
+Battery time to full / time to empty, House load (kW).
+
+## Sign conventions (normalised, used everywhere in code and UI)
+- gridKw:    + = importing from grid, - = exporting
+- batteryKw: + = charging, - = discharging
+- solarKw >= 0, loadKw >= 0
+Each driver converts the inverter's own convention to this one.
+
+## File architecture
+- main/main.cpp       : app_main() only. Keep it tiny. Other app files also live in main/.
+- Board.h/.cpp        : boardInit(), backlight helpers (see Backlight)
+- Settings.h/.cpp     : struct Settings, load/save with Preferences (NVS), defaults, global g_settings   [DONE]
+- NetManager.h/.cpp   : WiFi STA connect; if no SSID saved or connect fails after 20 s, start AP mode
+- WebConfig.h/.cpp    : WebServer config page + JSON API + DNS captive portal in AP mode
+- ModbusTcp.h/.cpp    : minimal Modbus TCP client (function 0x03 and 0x04)
+- Inverter.h/.cpp     : InverterData, InverterDriver, factory, computeTimeRemaining(), formatTimeRemaining(), MovingAverage   [DONE]
+- InvSim.cpp [DONE], InvDeye.cpp / InvGoodWe.cpp / InvSigenergy.cpp [STUBS, filled in the driver phase]:
+                        one file each, NO per-driver header. Each file defines its class inside an anonymous namespace
+                        and exposes one factory function declared in Inverter.h (createDeyeDriver etc.).
+- PollTask.h/.cpp     : FreeRTOS task on core 0 polling the selected driver every N seconds   [DONE]
+- UI.h/.cpp           : LVGL dashboard + settings screen
+
+## Reference implementation
+The Arduino project in ..\BatteryInverterDisplayLargeTouch is the reference for behaviour (Settings, Inverter,
+InvSim, PollTask, UI, NetManager, WebConfig). Do not modify it. Keep its struct and function names when porting.
+Replace Arduino APIs: Preferences -> nvs, WiFi -> esp_wifi/esp_netif/esp_event, WebServer -> esp_http_server,
+DNSServer -> a small DNS responder task, millis() -> esp_timer_get_time()/1000, Serial -> ESP_LOGx.
+LVGL's printf has no float support: format with snprintf into a char buffer, then lv_label_set_text().
+Only set label text or colour when it changes.
+
+## Data model
+    struct InverterData {
+      float gridKw, solarKw, batteryKw, loadKw;
+      float socPct;
+      float hoursToFullOrEmpty;   // computed; <0 means idle/unknown
+      bool  valid;                // false until the first successful poll
+      uint32_t lastOkMillis;
+      char  status[32];           // "OK", "Connecting", "Modbus error 0x0B", ...
+    };
+Shared between PollTask and UI with a FreeRTOS mutex (separate from the LVGL mutex). Copy the struct under the mutex, then release.
+
+## Drivers
+    class InverterDriver { public: virtual bool poll(InverterData& out) = 0; virtual const char* name() = 0; };
+- inverterType: 0 Sigenergy, 1 Deye, 2 GoodWe, 3 Simulation (fake slowly changing values, used for UI work).
+- On a failed read: keep the last good values, set status text, return false. Never silently guess a value.
+- Register tables are const arrays at the top of each driver file, one entry per value:
+  {name, function (3 or 4), address, count (1 or 2), signed, scale}. Mark every uncertain entry with // VERIFY.
+- If a register is listed as TBD below, do not invent it: leave the table entry out, and have the driver report
+  status "Register map incomplete".
+
+### Connection notes
+- Sigenergy: Modbus TCP, default port 502, plant-level unit ID 247.
+- Deye: the WiFi logger stick usually speaks Solarman V5 on port 8899 (NOT plain Modbus TCP).
+  Real Modbus TCP needs an RS485-to-Ethernet/WiFi gateway on the inverter RS485 port. Host and port are
+  therefore configurable. Implement plain Modbus TCP only. Solarman V5 is out of scope unless the user asks.
+- GoodWe: native protocol is UDP 8899. Modbus TCP on port 502 exists on newer LAN/WiFi modules for ET/EH.
+  Plain Modbus TCP only; unit ID 247.
+
+### Modbus TCP framing (for the Modbus phase; use WiFiClient, no library)
+Request = 12 bytes, all multi-byte fields BIG-endian:
+  MBAP header: transaction id (2), protocol id = 0x0000 (2), length = 6 (2), unit id (1)
+  PDU:         function code (1: 0x03 or 0x04), start address (2), register count (2)
+Response: MBAP header (7 bytes), function code (1), byte count (1), then count*2 data bytes (big-endian registers).
+Exception response: function code has bit 7 set (fc | 0x80) followed by one exception code byte.
+There is NO CRC in Modbus TCP (CRC is only for RTU over RS485). Validate: transaction id matches, protocol id is 0,
+function code matches, byte count == 2 * count. 32-bit values are two registers; confirm word order per vendor.
+Use WiFiClient::connect(ip, port, timeoutMs), setTimeout(), write(), and read with a deadline. Never block longer than 2 s.
+
+### Register maps (UNVERIFIED, from memory. The user will check them against vendor documents)
+Deye hybrid, FC 0x03, unit 1:
+  battery SoC 588 U16 (%); battery power 590 S16 (W, + = discharge, so invert);
+  grid power 625 S16 (W, + = import); load power 653 S16 (W); PV1 power 672 and PV2 power 673 U16 (W), sum them.
+GoodWe ET, FC 0x03, unit 247:
+  PV power 35103 U32; battery power 35182 S32 (W, check sign); SoC 37007 U16 (%);
+  meter active power 36025 S32 (W, check sign); load 35172 S32 (W).
+Sigenergy, FC 0x04, unit 247 (plant level). Candidates only, all // VERIFY:
+  SoC 30014 U16 /10; grid sensor active power 30031 S32 (/1000 = kW); plant active power 30035 S32;
+  PV power 30051 S32; battery power register TBD. Treat anything not listed as TBD.
+
+## Time to full / empty
+Settings: batteryCapacityKwh, minSocPct (default 10), maxSocPct (default 100).
+Smooth batteryKw with a 5-sample moving average first.
+- Charging (batteryKw > 0.05): hours = (maxSoc - soc) / 100 * capacity / batteryKw
+- Discharging (batteryKw < -0.05): hours = (soc - minSoc) / 100 * capacity / -batteryKw
+- Otherwise show "Idle". Display as "2h 15m". Guard against divide by zero and negative results.
+
+## Settings (all stored in NVS via Preferences)
+wifiSsid, wifiPass, inverterType, inverterIp, inverterPort (default 502), modbusUnitId
+(defaults: Sigenergy 247, Deye 1, GoodWe 247), pollSeconds (default 5), batteryCapacityKwh,
+minSocPct, maxSocPct, deviceName, backlightPct (only used when HAVE_BL_PWM is 1).
+
+## UI requirements (1024x600, dark theme)
+- Dashboard: six large tiles (Solar, Grid, Battery power, Battery SoC with arc or bar, Time to full/empty, House load),
+  a status line at the bottom (WiFi state, inverter status, IP address), a gear button top right for Settings.
+- Colours: solar yellow; grid red when importing, green when exporting; battery green when charging, orange when discharging.
+- Updates: one lv_timer every 500 ms copies InverterData under its mutex and updates the labels. Do not touch LVGL from other tasks.
+- Settings screen (touch): WiFi scan list with an on-screen lv_keyboard for the password, inverter type dropdown,
+  IP/port/unit ID textareas with a number keyboard, battery capacity, poll seconds, Save and Back buttons,
+  and "Reset to AP setup mode" with a confirm dialog. Backlight slider only if HAVE_BL_PWM is 1.
+- Only built-in LVGL widgets (label, arc, bar, dropdown, textarea, keyboard, roller, slider, button, list, msgbox).
+- Fonts: Montserrat 14, 20, 28, 48 only (enabled in components/lv_conf.h).
+- lv_conf.h uses LV_MEM_CUSTOM 1 (PSRAM heap), so lv_mem_monitor() reports nothing useful. After building each screen,
+  log free internal and PSRAM heap instead.
+
+## Networking and web config
+- Boot: load Settings. If wifiSsid is empty or STA connect fails in 20 s, start AP "InverterDisplay-Setup"
+  (password "inverter123") with a DNS captive portal to 192.168.4.1. The screen shows the AP name in this mode.
+- The web server also runs in STA mode at the device IP, so the device can be reconfigured later.
+- WiFi scans must be asynchronous (esp_wifi_scan_start(NULL, false), then WIFI_EVENT_SCAN_DONE). Never block the LVGL task.
+- Web page: single HTML+CSS+vanilla JS page in a PROGMEM string, mobile friendly. Fields: WiFi (scan and select),
+  inverter type/IP/port/unit ID, battery capacity/min/max SoC, poll seconds, device name, Save and Reboot.
+- API: GET /api/settings, POST /api/settings (JSON), GET /api/scan, GET /api/status (live InverterData as JSON).
+  GET /api/modbus?fc=3&addr=588&count=1 reads raw registers for register verification (added in the Modbus phase).
+- GET /api/settings must never return the WiFi password (send an empty string).
+- Web requests are handled by the esp_http_server task and must not block for long.
+
+## Stages (one at a time)
+1. Screen stability test: board init, changing LVGL test screen, WiFi off / setup AP / home WiFi, scan, flash writes.
+   GATE: continue only if the user confirms the screen stays stable.
+2. Settings (NVS), data model, simulation driver, poll task.
+3. Dashboard UI with memory readout.
+4. WiFi manager, setup AP with captive portal, web config page and API.
+5. Touch settings screen.
+6. Modbus TCP client + /api/modbus.
+7. Real drivers: Deye, then GoodWe, then Sigenergy.
+8. Polish: stale-data indicator, WiFi reconnect, watchdog safety, README.md.
+After each stage, save a zip of this folder in the parent directory without replacing older ones.
