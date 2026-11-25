@@ -1,0 +1,245 @@
+// UI.cpp - LVGL dashboard (1024x600, dark theme)
+#include "UI.h"
+#include "Inverter.h"
+#include "PollTask.h"
+#include "WifiTest.h"
+#include "esp_memory_utils.h"
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+namespace {
+
+// Layout: header, 3 x 2 tile grid, status line
+const lv_coord_t TILE_W = 325;
+const lv_coord_t TILE_H = 244;
+const lv_coord_t COL_X[3] = {12, 349, 686};
+const lv_coord_t ROW_Y[2] = {64, 320};
+
+const uint32_t UI_REFRESH_MS = 500;
+const uint32_t MEM_REFRESH_MS = 2000;          // slow, to limit extra redraws
+const float    IDLE_KW       = 0.05f;
+
+const uint32_t COL_BG      = 0x101820;
+const uint32_t COL_TILE    = 0x1f2937;
+const uint32_t COL_TEXT    = 0xffffff;
+const uint32_t COL_MUTED   = 0x9ca3af;
+const uint32_t COL_SOLAR   = 0xffd54f;
+const uint32_t COL_RED     = 0xef4444;
+const uint32_t COL_GREEN   = 0x4caf50;
+const uint32_t COL_ORANGE  = 0xff9800;
+
+lv_obj_t* s_solarValue;
+lv_obj_t* s_gridValue;
+lv_obj_t* s_loadValue;
+lv_obj_t* s_battValue;
+lv_obj_t* s_socArc;
+lv_obj_t* s_socValue;
+lv_obj_t* s_timeValue;
+lv_obj_t* s_statusLabel;
+lv_obj_t* s_memLabel;
+
+lv_obj_t* createLabel(lv_obj_t* parent, const char* text, const lv_font_t* font, uint32_t color) {
+    lv_obj_t* label = lv_label_create(parent);
+    lv_label_set_text(label, text);
+    lv_obj_set_style_text_font(label, font, 0);
+    lv_obj_set_style_text_color(label, lv_color_hex(color), 0);
+    return label;
+}
+
+lv_obj_t* createTile(lv_obj_t* parent, int col, int row, const char* title) {
+    lv_obj_t* tile = lv_obj_create(parent);
+    lv_obj_set_size(tile, TILE_W, TILE_H);
+    lv_obj_set_pos(tile, COL_X[col], ROW_Y[row]);
+    lv_obj_set_style_bg_color(tile, lv_color_hex(COL_TILE), 0);
+    lv_obj_set_style_border_width(tile, 0, 0);
+    lv_obj_set_style_radius(tile, 12, 0);
+    lv_obj_set_style_pad_all(tile, 0, 0);
+    lv_obj_clear_flag(tile, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t* label = createLabel(tile, title, &lv_font_montserrat_20, COL_MUTED);
+    lv_obj_align(label, LV_ALIGN_TOP_MID, 0, 14);
+    return tile;
+}
+
+// A tile with one large centred value; returns the value label
+lv_obj_t* createValueTile(lv_obj_t* parent, int col, int row, const char* title, uint32_t color) {
+    lv_obj_t* tile = createTile(parent, col, row, title);
+    lv_obj_t* value = createLabel(tile, "--", &lv_font_montserrat_48, color);
+    lv_obj_align(value, LV_ALIGN_CENTER, 0, 10);
+    return value;
+}
+
+void createSocTile(lv_obj_t* parent, int col, int row) {
+    lv_obj_t* tile = createTile(parent, col, row, "Battery SoC");
+
+    s_socArc = lv_arc_create(tile);
+    lv_obj_set_size(s_socArc, 180, 180);
+    lv_obj_align(s_socArc, LV_ALIGN_BOTTOM_MID, 0, -12);
+    lv_arc_set_rotation(s_socArc, 135);
+    lv_arc_set_bg_angles(s_socArc, 0, 270);
+    lv_arc_set_range(s_socArc, 0, 100);
+    lv_arc_set_value(s_socArc, 0);
+    // Display only: no knob, no touch dragging
+    lv_obj_remove_style(s_socArc, NULL, LV_PART_KNOB);
+    lv_obj_clear_flag(s_socArc, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_arc_color(s_socArc, lv_color_hex(0x374151), LV_PART_MAIN);
+    lv_obj_set_style_arc_color(s_socArc, lv_color_hex(COL_GREEN), LV_PART_INDICATOR);
+    lv_obj_set_style_arc_width(s_socArc, 16, LV_PART_MAIN);
+    lv_obj_set_style_arc_width(s_socArc, 16, LV_PART_INDICATOR);
+
+    s_socValue = createLabel(s_socArc, "--", &lv_font_montserrat_48, COL_TEXT);
+    lv_obj_center(s_socValue);
+}
+
+void createHeader(lv_obj_t* scr) {
+    lv_obj_t* name = createLabel(scr, g_settings.deviceName, &lv_font_montserrat_28, COL_TEXT);
+    lv_obj_align(name, LV_ALIGN_TOP_LEFT, 16, 16);
+    lv_obj_set_width(name, 400);                 // leave room for the memory readout
+    lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
+
+    // No action yet: the settings screen does not exist
+    lv_obj_t* gear = lv_btn_create(scr);
+    lv_obj_set_size(gear, 56, 48);
+    lv_obj_align(gear, LV_ALIGN_TOP_RIGHT, -12, 8);
+    lv_obj_set_style_bg_color(gear, lv_color_hex(0x4a5568), 0);
+
+    lv_obj_t* icon = createLabel(gear, LV_SYMBOL_SETTINGS, &lv_font_montserrat_28, COL_TEXT);
+    lv_obj_center(icon);
+}
+
+// LVGL redraws on every set, even with the same value, so only apply changes
+void setText(lv_obj_t* label, const char* text) {
+    if (strcmp(lv_label_get_text(label), text) != 0) lv_label_set_text(label, text);
+}
+
+void setTextColor(lv_obj_t* label, uint32_t hex) {
+    lv_color_t color = lv_color_hex(hex);
+    if (lv_obj_get_style_text_color(label, LV_PART_MAIN).full != color.full) {
+        lv_obj_set_style_text_color(label, color, 0);
+    }
+}
+
+void setKw(lv_obj_t* label, float kw, bool showSign) {
+    if (fabsf(kw) < 0.005f) kw = 0.0f;           // avoid "-0.00"
+    char buf[16];
+    snprintf(buf, sizeof(buf), (showSign && kw != 0.0f) ? "%+.2f kW" : "%.2f kW", kw);
+    setText(label, buf);
+}
+
+// positive / negative colour outside the idle band, grey inside it
+void setFlowColor(lv_obj_t* label, float kw, uint32_t positive, uint32_t negative) {
+    uint32_t color = COL_MUTED;
+    if (kw > IDLE_KW)       color = positive;
+    else if (kw < -IDLE_KW) color = negative;
+    setTextColor(label, color);
+}
+
+void refreshValues(const InverterData& d) {
+    setKw(s_solarValue, d.solarKw, false);
+    setKw(s_loadValue, d.loadKw, false);
+    setKw(s_gridValue, d.gridKw, true);
+    setFlowColor(s_gridValue, d.gridKw, COL_RED, COL_GREEN);
+    setKw(s_battValue, d.batteryKw, true);
+    setFlowColor(s_battValue, d.batteryKw, COL_GREEN, COL_ORANGE);
+
+    int soc = (int)(d.socPct + 0.5f);
+    char buf[16];
+    snprintf(buf, sizeof(buf), "%d%%", soc);
+    lv_arc_set_value(s_socArc, soc);
+    setText(s_socValue, buf);
+
+    formatTimeRemaining(buf, sizeof(buf), d.hoursToFullOrEmpty);
+    setText(s_timeValue, buf);
+}
+
+// Uses the temporary WiFi test module until the network stage replaces it
+void refreshStatus(const InverterData& d) {
+    WifiTestStatus wifi;
+    wifiTestGetStatus(wifi);
+    char buf[192];
+    snprintf(buf, sizeof(buf), "%s    |    Inverter: %s", wifi.state, d.status);
+    setText(s_statusLabel, buf);
+}
+
+// ---- Memory diagnostics --------------------------------------------------
+
+const char* memLocation(const void* p) {
+    if (!p) return "none";
+    return esp_ptr_external_ram(p) ? "PSRAM" : "internal";
+}
+
+// "free / total, lowest free since boot, largest single free block" in KB
+void formatHeap(char* buf, size_t len, const char* name, uint32_t caps) {
+    snprintf(buf, len, "%s KB: free %u / %u   min %u   block %u", name,
+             (unsigned)(heap_caps_get_free_size(caps) / 1024),
+             (unsigned)(heap_caps_get_total_size(caps) / 1024),
+             (unsigned)(heap_caps_get_minimum_free_size(caps) / 1024),
+             (unsigned)(heap_caps_get_largest_free_block(caps) / 1024));
+}
+
+// Reports where LVGL memory really is: a live object, a test allocation
+// through LVGL's allocator, and the display's draw buffer.
+void refreshMemory() {
+    char internal[80];
+    char psram[80];
+    formatHeap(internal, sizeof(internal), "Internal", MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    formatHeap(psram, sizeof(psram), "PSRAM", MALLOC_CAP_SPIRAM);
+
+    void* big = lv_mem_alloc(8 * 1024);
+    const char* bigLocation = memLocation(big);
+    if (big) lv_mem_free(big);
+    const void* frame = lv_disp_get_default()->driver->draw_buf->buf1;
+
+    char buf[256];
+    snprintf(buf, sizeof(buf), "%s\n%s\nLVGL objects: %s   8 KB alloc: %s   frame buffer: %s",
+             internal, psram, memLocation(s_memLabel), bigLocation, memLocation(frame));
+    setText(s_memLabel, buf);
+}
+
+void memoryTimerCb(lv_timer_t* timer) {
+    (void)timer;
+    refreshMemory();
+}
+
+void createMemoryReadout(lv_obj_t* scr) {
+    s_memLabel = createLabel(scr, "", &lv_font_montserrat_14, COL_MUTED);
+    lv_obj_set_style_text_align(s_memLabel, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_align(s_memLabel, LV_ALIGN_TOP_RIGHT, -80, 6);   // left of the gear
+    refreshMemory();
+    lv_timer_create(memoryTimerCb, MEM_REFRESH_MS, NULL);
+}
+
+// Runs in the LVGL task, so no locking here
+void refreshTimerCb(lv_timer_t* timer) {
+    (void)timer;
+    InverterData d;
+    pollTaskGetData(d);
+    if (d.valid) refreshValues(d);               // keep "--" until real data arrives
+    refreshStatus(d);
+}
+
+}  // namespace
+
+void uiInit() {
+    lv_obj_t* scr = lv_scr_act();
+    lv_obj_set_style_bg_color(scr, lv_color_hex(COL_BG), 0);
+    lv_obj_clear_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
+
+    createHeader(scr);
+
+    s_solarValue = createValueTile(scr, 0, 0, "Solar", COL_SOLAR);
+    s_gridValue  = createValueTile(scr, 1, 0, "Grid", COL_MUTED);
+    s_loadValue  = createValueTile(scr, 2, 0, "House Load", COL_TEXT);
+    s_battValue  = createValueTile(scr, 0, 1, "Battery Power", COL_MUTED);
+    createSocTile(scr, 1, 1);
+    s_timeValue  = createValueTile(scr, 2, 1, "Time to Full / Empty", COL_TEXT);
+
+    s_statusLabel = createLabel(scr, "", &lv_font_montserrat_14, COL_MUTED);
+    lv_obj_align(s_statusLabel, LV_ALIGN_BOTTOM_MID, 0, -10);
+
+    createMemoryReadout(scr);
+
+    refreshTimerCb(NULL);
+    lv_timer_create(refreshTimerCb, UI_REFRESH_MS, NULL);   // period is in milliseconds
+}

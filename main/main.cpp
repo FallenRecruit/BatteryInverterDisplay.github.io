@@ -1,8 +1,8 @@
-// main.cpp - stage 2: stability test screen plus settings and simulated data
+// main.cpp - stage 3: dashboard with simulated data
 #include "Board.h"
 #include "PollTask.h"
 #include "Settings.h"
-#include "StabilityUI.h"
+#include "UI.h"
 #include "WifiTest.h"
 
 #include "esp_log.h"
@@ -56,9 +56,10 @@ extern "C" void app_main(void) {
     if (!pollTaskStart()) ESP_LOGE(TAG_MAIN, "Poll task did not start");
 
     if (lvgl_port_lock(-1)) {
-        stabilityUiInit();
+        uiInit();
         lvgl_port_unlock();
     }
+    logMemory();                       // heap after building the dashboard
     wifiTestStart();
 
     for (;;) {
