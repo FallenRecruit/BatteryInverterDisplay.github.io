@@ -1,0 +1,142 @@
+// Settings.cpp
+#include "Settings.h"
+#include "nvs.h"
+#include <string.h>
+
+Settings g_settings;
+
+static const char* NVS_NS = "invdisp";
+
+static void copyStr(char* dst, size_t n, const char* src) {
+    strncpy(dst, src, n - 1);
+    dst[n - 1] = '\0';
+}
+
+uint8_t settingsDefaultUnitId(uint8_t t) {
+    switch (t) {
+        case INV_SIGENERGY: return 247;
+        case INV_GOODWE:    return 247;
+        default:            return 1;   // Deye, Simulation
+    }
+}
+
+const char* inverterTypeName(uint8_t t) {
+    switch (t) {
+        case INV_SIGENERGY: return "Sigenergy";
+        case INV_DEYE:      return "Deye";
+        case INV_GOODWE:    return "GoodWe";
+        case INV_SIM:       return "Simulation";
+        default:            return "Unknown";
+    }
+}
+
+void settingsDefaults(Settings& s) {
+    memset(&s, 0, sizeof(s));
+    s.inverterType = INV_SIM;
+    copyStr(s.inverterIp, sizeof(s.inverterIp), "192.168.1.100");
+    s.inverterPort = 502;
+    s.modbusUnitId = settingsDefaultUnitId(INV_SIM);
+    s.pollSeconds = 5;
+    s.batteryCapacityKwh = 10.0f;
+    s.minSocPct = 10.0f;
+    s.maxSocPct = 100.0f;
+    copyStr(s.deviceName, sizeof(s.deviceName), "Inverter Display");
+    s.backlightPct = 80;
+}
+
+void settingsSanitize(Settings& s) {
+    s.wifiSsid[sizeof(s.wifiSsid) - 1] = '\0';
+    s.wifiPass[sizeof(s.wifiPass) - 1] = '\0';
+    s.inverterIp[sizeof(s.inverterIp) - 1] = '\0';
+    s.deviceName[sizeof(s.deviceName) - 1] = '\0';
+
+    if (s.inverterType > INV_SIM) s.inverterType = INV_SIM;
+    if (s.inverterPort == 0) s.inverterPort = 502;
+    if (s.pollSeconds < 1) s.pollSeconds = 1;
+    if (s.pollSeconds > 60) s.pollSeconds = 60;
+    if (!(s.batteryCapacityKwh >= 0.5f)) s.batteryCapacityKwh = 10.0f;   // also catches NaN
+    if (s.batteryCapacityKwh > 500.0f) s.batteryCapacityKwh = 500.0f;
+    if (!(s.minSocPct >= 0.0f) || s.minSocPct > 90.0f) s.minSocPct = 10.0f;
+    if (!(s.maxSocPct > s.minSocPct) || s.maxSocPct > 100.0f) s.maxSocPct = 100.0f;
+    if (s.backlightPct < 5) s.backlightPct = 5;
+    if (s.backlightPct > 100) s.backlightPct = 100;
+}
+
+// Keys and value types match the Arduino version (floats are 4-byte blobs).
+// Each reader leaves the value unchanged when the key is missing or unreadable.
+static void readStr(nvs_handle_t h, const char* key, char* dst, size_t size) {
+    char buf[96];
+    size_t len = sizeof(buf);
+    if (nvs_get_str(h, key, buf, &len) == ESP_OK && len <= size) memcpy(dst, buf, len);
+}
+
+static void readFloat(nvs_handle_t h, const char* key, float& dst) {
+    float value;
+    size_t len = sizeof(value);
+    if (nvs_get_blob(h, key, &value, &len) == ESP_OK && len == sizeof(value)) dst = value;
+}
+
+static esp_err_t writeFloat(nvs_handle_t h, const char* key, float value) {
+    return nvs_set_blob(h, key, &value, sizeof(value));
+}
+
+bool settingsLoad() {
+    settingsDefaults(g_settings);
+
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) != ESP_OK) return false;   // RW creates the namespace
+
+    Settings& s = g_settings;
+    readStr(h, "ssid", s.wifiSsid, sizeof(s.wifiSsid));
+    readStr(h, "pass", s.wifiPass, sizeof(s.wifiPass));
+    nvs_get_u8(h, "type", &s.inverterType);
+    readStr(h, "ip", s.inverterIp, sizeof(s.inverterIp));
+    nvs_get_u16(h, "port", &s.inverterPort);
+    s.modbusUnitId = settingsDefaultUnitId(s.inverterType);
+    nvs_get_u8(h, "unit", &s.modbusUnitId);
+    nvs_get_u8(h, "poll", &s.pollSeconds);
+    readFloat(h, "capKwh", s.batteryCapacityKwh);
+    readFloat(h, "minSoc", s.minSocPct);
+    readFloat(h, "maxSoc", s.maxSocPct);
+    readStr(h, "name", s.deviceName, sizeof(s.deviceName));
+    nvs_get_u8(h, "blPct", &s.backlightPct);
+    nvs_close(h);
+
+    settingsSanitize(s);
+    return true;
+}
+
+static bool writeAll(nvs_handle_t h, const Settings& s) {
+    return nvs_set_str(h, "ssid", s.wifiSsid) == ESP_OK
+        && nvs_set_str(h, "pass", s.wifiPass) == ESP_OK
+        && nvs_set_u8(h, "type", s.inverterType) == ESP_OK
+        && nvs_set_str(h, "ip", s.inverterIp) == ESP_OK
+        && nvs_set_u16(h, "port", s.inverterPort) == ESP_OK
+        && nvs_set_u8(h, "unit", s.modbusUnitId) == ESP_OK
+        && nvs_set_u8(h, "poll", s.pollSeconds) == ESP_OK
+        && writeFloat(h, "capKwh", s.batteryCapacityKwh) == ESP_OK
+        && writeFloat(h, "minSoc", s.minSocPct) == ESP_OK
+        && writeFloat(h, "maxSoc", s.maxSocPct) == ESP_OK
+        && nvs_set_str(h, "name", s.deviceName) == ESP_OK
+        && nvs_set_u8(h, "blPct", s.backlightPct) == ESP_OK;
+}
+
+bool settingsSave() {
+    settingsSanitize(g_settings);
+
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) != ESP_OK) return false;
+    bool good = writeAll(h, g_settings) && nvs_commit(h) == ESP_OK;
+    nvs_close(h);
+    return good;
+}
+
+void settingsReset() {
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
+        nvs_erase_all(h);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+    settingsDefaults(g_settings);
+}

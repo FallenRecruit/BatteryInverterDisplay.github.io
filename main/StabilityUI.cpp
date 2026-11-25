@@ -1,5 +1,6 @@
 // StabilityUI.cpp
 #include "StabilityUI.h"
+#include "PollTask.h"
 #include "WifiTest.h"
 
 #include <stdio.h>
@@ -32,6 +33,7 @@ lv_obj_t* s_bar;
 lv_obj_t* s_state;
 lv_obj_t* s_event;
 lv_obj_t* s_memory;
+lv_obj_t* s_data;
 bool      s_ssidPrefilled = false;
 uint32_t  s_ticks = 0;
 
@@ -160,6 +162,28 @@ void refreshStatus() {
     }
 }
 
+// Stage 2 check of the poll task; the real dashboard replaces this in stage 3.
+// LVGL's printf has no float support, so format with snprintf.
+void refreshData() {
+    InverterData d;
+    pollTaskGetData(d);
+    char buf[200];
+    if (!d.valid) {
+        snprintf(buf, sizeof(buf), "Data: %s", d.status);
+    } else {
+        char remaining[16];
+        formatTimeRemaining(remaining, sizeof(remaining), d.hoursToFullOrEmpty);
+        snprintf(buf, sizeof(buf),
+                 "Data: %s   updated %u s ago\n"
+                 "Solar %.2f   Load %.2f   Grid %+.2f   Batt %+.2f kW\n"
+                 "SoC %.0f%%   Time: %s   (poll every %u s)",
+                 d.status, (unsigned)((inverterMillis() - d.lastOkMillis) / 1000),
+                 d.solarKw, d.loadKw, d.gridKw, d.batteryKw, d.socPct, remaining,
+                 (unsigned)g_settings.pollSeconds);
+    }
+    setText(s_data, buf);
+}
+
 // Runs in the LVGL task, so no locking here
 void refreshTimerCb(lv_timer_t*) {
     char buf[48];
@@ -167,6 +191,7 @@ void refreshTimerCb(lv_timer_t*) {
     setText(s_counter, buf);
     lv_bar_set_value(s_bar, (s_ticks * 5) % 105, LV_ANIM_OFF);
     refreshStatus();
+    refreshData();
     if (s_ticks % 4 == 0) refreshMemory();
     s_ticks++;
 }
@@ -192,6 +217,8 @@ void stabilityUiInit() {
     s_state  = createLabel(scr, "", &lv_font_montserrat_20, 0xffd54f, 16, 236);
     s_event  = createLabel(scr, "", &lv_font_montserrat_20, COL_TEXT, 16, 268);
     s_memory = createLabel(scr, "", &lv_font_montserrat_14, COL_MUTED, 16, 308);
+
+    s_data = createLabel(scr, "", &lv_font_montserrat_14, COL_TEXT, 540, 308);
 
     createBands(scr);
     createLabel(scr, "BOTTOM EDGE", &lv_font_montserrat_20, COL_TEXT, 430, 562);
