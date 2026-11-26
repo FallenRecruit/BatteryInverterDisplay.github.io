@@ -3,6 +3,7 @@
 #include "Board.h"
 #include "NetManager.h"
 #include "Settings.h"
+#include "Theme.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,12 +17,12 @@ namespace {
 
 const char* TAG_SETTINGS = "settings_ui";
 
-const uint32_t COL_BG    = 0x101820;
-const uint32_t COL_TEXT  = 0xffffff;
-const uint32_t COL_MUTED = 0x9ca3af;
-const uint32_t COL_ERROR = 0xef4444;
-const uint32_t COL_OK    = 0x4caf50;
-const uint32_t COL_RED   = 0xb91c1c;
+const uint32_t COL_BG    = THEME_BG;
+const uint32_t COL_TEXT  = THEME_TEXT;
+const uint32_t COL_MUTED = THEME_MUTED;
+const uint32_t COL_ERROR = THEME_ERROR;
+const uint32_t COL_OK    = THEME_OK;
+const uint32_t COL_RED   = THEME_DANGER;
 
 const lv_coord_t COLUMN_X[3] = {16, 357, 698};
 const lv_coord_t COLUMN_W = 310;
@@ -183,6 +184,7 @@ void onReset(lv_event_t*) {
     lv_obj_t* box = lv_msgbox_create(NULL, "Reset to AP setup mode?",
         "The saved WiFi network is forgotten and the display restarts. Other saved settings are kept.",
         buttons, false);
+    themeStyleMessageBox(box);
     lv_obj_set_width(box, 520);
     lv_obj_center(box);
     lv_obj_add_event_cb(box, onResetAnswer, LV_EVENT_VALUE_CHANGED, NULL);
@@ -335,6 +337,7 @@ lv_obj_t* createButton(const char* text, lv_coord_t x, lv_coord_t y, lv_coord_t 
 lv_obj_t* createTextBox(lv_coord_t x, lv_coord_t y, lv_coord_t w, uint32_t maxLength,
                         const char* accepted, const char* value) {
     lv_obj_t* box = lv_textarea_create(s_screen);
+    themeStyleField(box);
     lv_textarea_set_one_line(box, true);
     lv_textarea_set_max_length(box, maxLength);
     if (accepted) lv_textarea_set_accepted_chars(box, accepted);
@@ -355,6 +358,7 @@ lv_obj_t* createNumberRow(int column, int row, const char* caption, uint32_t max
 lv_obj_t* createDropdown(lv_coord_t x, lv_coord_t y, lv_coord_t w, const char* options,
                          lv_event_cb_t callback) {
     lv_obj_t* list = lv_dropdown_create(s_screen);
+    themeStyleDropdown(list);
     lv_dropdown_set_options(list, options);
     lv_obj_set_pos(list, x, y);
     lv_obj_set_width(list, w);
@@ -420,6 +424,9 @@ void createLowerArea(const Settings& s) {
     s_brightness = lv_slider_create(s_screen);
     lv_obj_set_pos(s_brightness, 240, 416);
     lv_obj_set_size(s_brightness, 720, 14);
+    lv_obj_set_style_bg_color(s_brightness, lv_color_hex(THEME_TRACK), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(s_brightness, lv_color_hex(THEME_MUTED), LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(s_brightness, lv_color_hex(THEME_TEXT), LV_PART_KNOB);
     lv_slider_set_range(s_brightness, 5, 100);
     lv_slider_set_value(s_brightness, s.backlightPct, LV_ANIM_OFF);
     lv_obj_add_event_cb(s_brightness, onBrightness, LV_EVENT_VALUE_CHANGED, NULL);
@@ -441,6 +448,7 @@ void createMemoryReadout() {
 
 void createKeyboard() {
     s_keyboard = lv_keyboard_create(s_screen);         // created last so it is on top
+    themeStyleKeyboard(s_keyboard);
     lv_obj_set_size(s_keyboard, 1024, KEYBOARD_H);
     lv_obj_add_event_cb(s_keyboard, onKeyboardDone, LV_EVENT_READY, NULL);
     lv_obj_add_event_cb(s_keyboard, onKeyboardDone, LV_EVENT_CANCEL, NULL);

@@ -50,26 +50,29 @@ void setKw(lv_obj_t* label, const char* prefix, float kw) {
     flowSetText(label, buf);
 }
 
-// One value whose arrow and colour show the direction; grey with no arrow at zero
+// One value whose arrow and colour show the direction. Inside the idle band (the same one
+// the dashboard uses) it is grey with no arrow. The circle's outline follows the colour.
 struct Direction { const char* arrow; uint32_t color; };
 
-void setDirectedKw(lv_obj_t* label, float kw, Direction whenPositive, Direction whenNegative) {
-    Direction shown = {"", FLOW_COL_NEUTRAL};
-    if (kw >= 0.005f)       shown = whenPositive;
-    else if (kw <= -0.005f) shown = whenNegative;
+void setDirectedKw(lv_obj_t* label, lv_obj_t* node, float kw,
+                   Direction whenPositive, Direction whenNegative) {
+    Direction shown = {"", THEME_MUTED};
+    if (kw > FLOW_MIN_KW)       shown = whenPositive;
+    else if (kw < -FLOW_MIN_KW) shown = whenNegative;
     setKw(label, shown.arrow, fabsf(kw));
     flowSetTextColor(label, shown.color);
+    flowDiagramSetOutline(node, shown.color);
 }
 
 void updateValues(const InverterData& d) {
     setKw(s_diagram.solarValue, "", positive(d.solarKw));
     setKw(s_diagram.homeValue, "", positive(d.loadKw));
-    setDirectedKw(s_diagram.gridValue, d.gridKw,
-                  {LV_SYMBOL_RIGHT " ", FLOW_COL_GRID},               // importing
-                  {LV_SYMBOL_LEFT " ", FLOW_COL_EXPORT});             // exporting
-    setDirectedKw(s_diagram.batteryValue, d.batteryKw,
-                  {LV_SYMBOL_DOWN " ", FLOW_COL_BATTERY},             // charging
-                  {LV_SYMBOL_UP " ", FLOW_COL_FROM_BAT});             // discharging
+    setDirectedKw(s_diagram.gridValue, s_diagram.gridNode, d.gridKw,
+                  {LV_SYMBOL_RIGHT " ", THEME_IMPORT},               // importing
+                  {LV_SYMBOL_LEFT " ", THEME_EXPORT});             // exporting
+    setDirectedKw(s_diagram.batteryValue, s_diagram.batteryNode, d.batteryKw,
+                  {LV_SYMBOL_DOWN " ", THEME_CHARGE},             // charging
+                  {LV_SYMBOL_UP " ", THEME_DISCHARGE});             // discharging
 
     char soc[8];
     snprintf(soc, sizeof(soc), "%d%%", (int)(d.socPct + 0.5f));
@@ -84,6 +87,9 @@ void setFlows(const Flows& f) {
     s_pathKw[PATH_GRID_HOME]  = f.gridHome;
     s_pathKw[PATH_GRID_BATT]  = f.gridBattery - f.batteryGrid;        // negative: battery to grid
     s_pathKw[PATH_BATT_HOME]  = f.batteryHome;
+    // on the shared grid-battery line: red when importing into the battery, green when exporting
+    flowDiagramSetDotColor(s_diagram.paths[PATH_GRID_BATT],
+                           f.batteryGrid > f.gridBattery ? THEME_EXPORT : THEME_IMPORT);
 }
 
 // Only redraws while this screen is showing

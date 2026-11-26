@@ -6,10 +6,6 @@
 
 namespace {
 
-const uint32_t COL_BG   = 0x101820;
-const uint32_t COL_NODE = 0x1f2937;
-const uint32_t COL_RING = 0x6b7280;    // home ring when nothing is flowing
-
 const int        CURVE_STEPS = 10;
 const lv_coord_t DOT_SIZE = 12;
 const float      DOT_BASE_SPEED = 60.0f;     // pixels per second, plus more with more power
@@ -109,14 +105,14 @@ lv_obj_t* createCircle(lv_obj_t* parent, lv_coord_t size) {
 lv_obj_t* createNode(lv_obj_t* screen, lv_coord_t cx, lv_coord_t cy, lv_coord_t radius, uint32_t border) {
     lv_obj_t* node = createCircle(screen, radius * 2);
     lv_obj_set_pos(node, cx - radius, cy - radius);
-    lv_obj_set_style_bg_color(node, lv_color_hex(COL_NODE), 0);
+    lv_obj_set_style_bg_color(node, lv_color_hex(THEME_PANEL), 0);
     lv_obj_set_style_border_color(node, lv_color_hex(border), 0);
     lv_obj_set_style_border_width(node, 3, 0);
     return node;
 }
 
 void createCaption(lv_obj_t* screen, const char* text, lv_coord_t cx, lv_coord_t y) {
-    lv_obj_t* label = createLabel(screen, text, &lv_font_montserrat_20, FLOW_COL_TEXT);
+    lv_obj_t* label = createLabel(screen, text, &lv_font_montserrat_20, THEME_TEXT);
     lv_obj_align(label, LV_ALIGN_TOP_MID, cx - 512, y);
 }
 
@@ -137,10 +133,10 @@ void createSolarIcon(lv_obj_t* node) {
     static const lv_point_t down1[] = {{20, 4}, {15, 34}};
     static const lv_point_t down2[] = {{30, 4}, {26, 34}};
     lv_obj_t* box = createIconBox(node, 28);
-    createLine(box, outline, 5, FLOW_COL_TEXT, 3);
-    createLine(box, across, 2, FLOW_COL_TEXT, 2);
-    createLine(box, down1, 2, FLOW_COL_TEXT, 2);
-    createLine(box, down2, 2, FLOW_COL_TEXT, 2);
+    createLine(box, outline, 5, THEME_TEXT, 3);
+    createLine(box, across, 2, THEME_TEXT, 2);
+    createLine(box, down1, 2, THEME_TEXT, 2);
+    createLine(box, down2, 2, THEME_TEXT, 2);
 }
 
 void createPylonIcon(lv_obj_t* node) {
@@ -149,17 +145,17 @@ void createPylonIcon(lv_obj_t* node) {
     static const lv_point_t arm2[] = {{10, 19}, {36, 19}};
     static const lv_point_t braces[] = {{18, 19}, {32, 32}, {12, 32}, {28, 19}};
     lv_obj_t* box = createIconBox(node, 20);
-    createLine(box, legs, 4, FLOW_COL_TEXT, 3);
-    createLine(box, arm1, 2, FLOW_COL_TEXT, 3);
-    createLine(box, arm2, 2, FLOW_COL_TEXT, 2);
-    createLine(box, braces, 4, FLOW_COL_TEXT, 2);
+    createLine(box, legs, 4, THEME_TEXT, 3);
+    createLine(box, arm1, 2, THEME_TEXT, 3);
+    createLine(box, arm2, 2, THEME_TEXT, 2);
+    createLine(box, braces, 4, THEME_TEXT, 2);
 }
 
 // ---- Building the screen ------------------------------------------------------
 
 void createConnections(FlowDiagram& d, bool withDots) {
-    static const uint32_t colors[PATH_COUNT] = {FLOW_COL_SOLAR, FLOW_COL_BATTERY, FLOW_COL_EXPORT,
-                                                FLOW_COL_GRID, FLOW_COL_NEUTRAL, FLOW_COL_FROM_BAT};
+    static const uint32_t colors[PATH_COUNT] = {THEME_SOLAR, THEME_CHARGE, THEME_EXPORT,
+                                                THEME_IMPORT, THEME_MUTED, THEME_DISCHARGE};
     buildPaths(d.paths);
     for (int i = 0; i < PATH_COUNT; i++) {
         createLine(d.screen, d.paths[i].points, (uint16_t)d.paths[i].count, colors[i], 2);
@@ -190,51 +186,53 @@ lv_obj_t* createShareArc(lv_obj_t* node, uint32_t color) {
 }
 
 void createSolarAndGrid(FlowDiagram& d, bool twoValues) {
-    lv_obj_t* solar = createNode(d.screen, 512, 150, 72, FLOW_COL_SOLAR);
+    lv_obj_t* solar = createNode(d.screen, 512, 150, 72, THEME_SOLAR);
     createSolarIcon(solar);
-    d.solarValue = createNodeLabel(solar, &lv_font_montserrat_20, FLOW_COL_SOLAR, 82);
+    d.solarValue = createNodeLabel(solar, &lv_font_montserrat_20, THEME_SOLAR, 82);
     createCaption(d.screen, "Solar", 512, 52);
 
-    lv_obj_t* grid = createNode(d.screen, 250, 306, 76, FLOW_COL_GRID);
+    lv_obj_t* grid = createNode(d.screen, 250, 306, 76, THEME_MUTED);
+    d.gridNode = grid;
     createPylonIcon(grid);
     if (twoValues) {
-        d.gridValue  = createNodeLabel(grid, &lv_font_montserrat_20, FLOW_COL_EXPORT, 68);
-        d.gridValue2 = createNodeLabel(grid, &lv_font_montserrat_20, FLOW_COL_GRID, 96);
+        d.gridValue  = createNodeLabel(grid, &lv_font_montserrat_20, THEME_EXPORT, 68);
+        d.gridValue2 = createNodeLabel(grid, &lv_font_montserrat_20, THEME_IMPORT, 96);
     } else {
-        d.gridValue = createNodeLabel(grid, &lv_font_montserrat_20, FLOW_COL_NEUTRAL, 86);
+        d.gridValue = createNodeLabel(grid, &lv_font_montserrat_20, THEME_MUTED, 86);
     }
     createCaption(d.screen, "Grid", 250, 388);
 }
 
 void createHome(FlowDiagram& d, bool twoValues) {
-    lv_obj_t* home = createNode(d.screen, 774, 306, 76, COL_RING);
+    lv_obj_t* home = createNode(d.screen, 774, 306, 76, THEME_TRACK);
     lv_obj_set_style_border_width(home, 0, 0);              // padding-free: arcs sit on the edge
     lv_obj_t* ring = createCircle(home, 152);               // plain ring under the share arcs
     lv_obj_center(ring);
     lv_obj_set_style_bg_opa(ring, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_color(ring, lv_color_hex(COL_RING), 0);
+    lv_obj_set_style_border_color(ring, lv_color_hex(THEME_TRACK), 0);
     lv_obj_set_style_border_width(ring, 6, 0);
-    const uint32_t shares[3] = {FLOW_COL_SOLAR, FLOW_COL_FROM_BAT, FLOW_COL_GRID};
+    const uint32_t shares[3] = {THEME_SOLAR, THEME_DISCHARGE, THEME_IMPORT};
     for (int i = 0; i < 3; i++) d.homeArcs[i] = createShareArc(home, shares[i]);
 
-    lv_obj_t* icon = createNodeLabel(home, &lv_font_montserrat_28, FLOW_COL_TEXT, 36);
+    lv_obj_t* icon = createNodeLabel(home, &lv_font_montserrat_28, THEME_TEXT, 36);
     lv_label_set_text(icon, LV_SYMBOL_HOME);
     // energy values can be longer, so they use the smaller font
     d.homeValue = createNodeLabel(home, twoValues ? &lv_font_montserrat_20 : &lv_font_montserrat_28,
-                                  FLOW_COL_TEXT, 86);
+                                  THEME_TEXT, 86);
     createCaption(d.screen, "Home", 774, 388);
 }
 
 void createBattery(FlowDiagram& d, bool twoValues) {
-    lv_obj_t* battery = createNode(d.screen, 512, 462, 76, FLOW_COL_BATTERY);
-    d.socValue = createNodeLabel(battery, &lv_font_montserrat_20, FLOW_COL_TEXT, twoValues ? 10 : 22);
-    d.batteryIcon = createNodeLabel(battery, &lv_font_montserrat_28, FLOW_COL_TEXT, twoValues ? 34 : 52);
+    lv_obj_t* battery = createNode(d.screen, 512, 462, 76, THEME_MUTED);
+    d.batteryNode = battery;
+    d.socValue = createNodeLabel(battery, &lv_font_montserrat_20, THEME_TEXT, twoValues ? 10 : 22);
+    d.batteryIcon = createNodeLabel(battery, &lv_font_montserrat_28, THEME_TEXT, twoValues ? 34 : 52);
     lv_label_set_text(d.batteryIcon, LV_SYMBOL_BATTERY_2);
     if (twoValues) {
-        d.batteryValue  = createNodeLabel(battery, &lv_font_montserrat_20, FLOW_COL_BATTERY, 70);
-        d.batteryValue2 = createNodeLabel(battery, &lv_font_montserrat_20, FLOW_COL_FROM_BAT, 98);
+        d.batteryValue  = createNodeLabel(battery, &lv_font_montserrat_20, THEME_CHARGE, 70);
+        d.batteryValue2 = createNodeLabel(battery, &lv_font_montserrat_20, THEME_DISCHARGE, 98);
     } else {
-        d.batteryValue = createNodeLabel(battery, &lv_font_montserrat_20, FLOW_COL_NEUTRAL, 96);
+        d.batteryValue = createNodeLabel(battery, &lv_font_montserrat_20, THEME_MUTED, 96);
     }
     createCaption(d.screen, "Battery", 512, 541);
 }
@@ -243,10 +241,10 @@ void createBattery(FlowDiagram& d, bool twoValues) {
 
 void flowDiagramCreate(FlowDiagram& d, const char* title, bool twoValues, bool withDots) {
     d.screen = lv_obj_create(NULL);
-    lv_obj_set_style_bg_color(d.screen, lv_color_hex(COL_BG), 0);
+    lv_obj_set_style_bg_color(d.screen, lv_color_hex(THEME_BG), 0);
     lv_obj_clear_flag(d.screen, LV_OBJ_FLAG_SCROLLABLE);
 
-    lv_obj_t* heading = createLabel(d.screen, title, &lv_font_montserrat_28, FLOW_COL_TEXT);
+    lv_obj_t* heading = createLabel(d.screen, title, &lv_font_montserrat_28, THEME_TEXT);
     lv_obj_align(heading, LV_ALIGN_TOP_LEFT, 16, 16);
 
     createConnections(d, withDots);          // first, so the circles cover the line ends
@@ -295,6 +293,21 @@ void flowDiagramSetFaded(FlowDiagram& d, bool faded) {
                           d.batteryValue, d.batteryValue2, d.batteryIcon};
     for (lv_obj_t* value : values) {
         if (value) lv_obj_set_style_opa(value, faded ? LV_OPA_60 : LV_OPA_COVER, 0);   // stays readable
+    }
+}
+
+void flowDiagramSetOutline(lv_obj_t* node, uint32_t hex) {
+    lv_color_t color = lv_color_hex(hex);
+    if (lv_obj_get_style_border_color(node, LV_PART_MAIN).full != color.full) {
+        lv_obj_set_style_border_color(node, color, 0);
+    }
+}
+
+void flowDiagramSetDotColor(FlowPath& p, uint32_t hex) {
+    if (!p.dot) return;
+    lv_color_t color = lv_color_hex(hex);
+    if (lv_obj_get_style_bg_color(p.dot, LV_PART_MAIN).full != color.full) {
+        lv_obj_set_style_bg_color(p.dot, color, 0);
     }
 }
 

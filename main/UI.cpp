@@ -7,6 +7,7 @@
 #include "PollTask.h"
 #include "PowerFlowUI.h"
 #include "SettingsUI.h"
+#include "Theme.h"
 #include <initializer_list>
 #include <math.h>
 #include <stdio.h>
@@ -26,14 +27,14 @@ const float    IDLE_KW       = 0.05f;
 const uint32_t STALE_MIN_MS    = 30000;        // warn after this long without new data...
 const uint32_t STALE_MARGIN_MS = 10000;        // ...or later if two poll intervals plus this is longer
 
-const uint32_t COL_BG      = 0x101820;
-const uint32_t COL_TILE    = 0x1f2937;
-const uint32_t COL_TEXT    = 0xffffff;
-const uint32_t COL_MUTED   = 0x9ca3af;
-const uint32_t COL_SOLAR   = 0xffd54f;
-const uint32_t COL_RED     = 0xef4444;
-const uint32_t COL_GREEN   = 0x4caf50;
-const uint32_t COL_ORANGE  = 0xff9800;
+const uint32_t COL_BG      = THEME_BG;
+const uint32_t COL_TILE    = THEME_PANEL;
+const uint32_t COL_TEXT    = THEME_TEXT;
+const uint32_t COL_MUTED   = THEME_MUTED;
+const uint32_t COL_SOLAR   = THEME_SOLAR;
+const uint32_t COL_RED     = THEME_IMPORT;
+const uint32_t COL_GREEN   = THEME_EXPORT;
+const uint32_t COL_ORANGE  = THEME_DISCHARGE;
 
 lv_obj_t* s_solarValue;
 lv_obj_t* s_gridValue;
@@ -97,7 +98,7 @@ void createSocTile(lv_obj_t* parent, int col, int row) {
     // Display only: no knob, no touch dragging
     lv_obj_remove_style(s_socArc, NULL, LV_PART_KNOB);
     lv_obj_clear_flag(s_socArc, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_style_arc_color(s_socArc, lv_color_hex(0x374151), LV_PART_MAIN);
+    lv_obj_set_style_arc_color(s_socArc, lv_color_hex(THEME_TRACK), LV_PART_MAIN);
     lv_obj_set_style_arc_color(s_socArc, lv_color_hex(COL_GREEN), LV_PART_INDICATOR);
     lv_obj_set_style_arc_width(s_socArc, 16, LV_PART_MAIN);
     lv_obj_set_style_arc_width(s_socArc, 16, LV_PART_INDICATOR);
@@ -121,7 +122,7 @@ void createGearButton(lv_obj_t* scr) {
     lv_obj_t* gear = lv_btn_create(scr);
     lv_obj_set_size(gear, 56, 48);
     lv_obj_align(gear, LV_ALIGN_TOP_RIGHT, -12, 8);
-    lv_obj_set_style_bg_color(gear, lv_color_hex(0x4a5568), 0);
+    lv_obj_set_style_bg_color(gear, lv_color_hex(THEME_BUTTON), 0);
     lv_obj_add_event_cb(gear, onGearClicked, LV_EVENT_CLICKED, NULL);
 
     lv_obj_t* icon = createLabel(gear, LV_SYMBOL_SETTINGS, &lv_font_montserrat_28, COL_TEXT);
@@ -286,6 +287,7 @@ void createEnergyScreen() {
 }  // namespace
 
 void uiInit() {
+    themeInit();                       // before any widget is created
     lv_obj_t* scr = lv_scr_act();
     lv_obj_set_style_bg_color(scr, lv_color_hex(COL_BG), 0);
     lv_obj_clear_flag(scr, LV_OBJ_FLAG_SCROLLABLE);

@@ -203,6 +203,8 @@ minSocPct, maxSocPct, deviceName, backlightPct (only used when HAVE_BL_PWM is 1)
   and "Reset to AP setup mode" with a confirm dialog. Backlight slider only if HAVE_BL_PWM is 1.
 - Only built-in LVGL widgets (label, arc, bar, dropdown, textarea, keyboard, roller, slider, button, list, msgbox,
   and line). Screens are swiped with LV_EVENT_GESTURE + lv_scr_load_anim (user approved 2026-11-26).
+- Colours: ONE palette for every screen in main/Theme.h, the dashboard colours above (user choice 2026-11-26).
+  Add no colour literals in screen files.
 - Screens: dashboard <-> Power Flow (PowerFlowUI.*) <-> Energy Today (EnergyUI.*); both diagrams use FlowDiagram.*.
   Energy (user choices 2026-11-26): inverter's own counters, TODAY only. InverterDriver::readEnergy() (default
   unsupported; Sigenergy and Simulation implement it), read once a minute by the poll task. EnergyDay.* turns

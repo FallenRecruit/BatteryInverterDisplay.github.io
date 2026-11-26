@@ -105,8 +105,9 @@ one and right to go back. The gear and the status line are on all of them. The d
 starts on the dashboard.
 
 On **Power Flow**, circles show the readings for solar, grid, home and battery. Grid and battery
-show one value whose arrow and colour change: grid right/blue = import, left/purple = export;
-battery down/pink = charging, up/teal = discharging. At zero it is grey with no arrow. Moving dots show where power is going (faster means more).
+show one value whose arrow and colour change: grid right/red = import, left/green = export;
+battery down/green = charging, up/orange = discharging. When idle (0.05 kW or less) it is grey
+with no arrow. Their circle outlines follow the same colour. Moving dots show where power is going (faster means more).
 The dots and the coloured ring around **Home** are an **estimate** from the four readings,
 assuming solar feeds the house first, then the battery, then the grid. The dots stop and the
 values fade when the data is old.
@@ -134,6 +135,11 @@ import (right arrow); battery shows charged (down) and discharged (up). The colo
 - **Deye and GoodWe:** energy totals are not supported yet.
 - `modbus_sim.py` provides the Sigenergy counters; they start again when it restarts, and run at
   its sped-up simulated time (by default one real minute counts as one hour).
+
+## Colours
+
+All screens share one palette (`main/Theme.h`): solar **yellow**; grid import **red**, export
+**green**; battery charging **green**, discharging **orange**; house load **white**; idle grey.
 
 ## Reading the screen
 

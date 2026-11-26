@@ -8,7 +8,6 @@
 
 namespace {
 
-const uint32_t COL_ERROR = 0xef4444;
 const uint32_t OLD_AFTER_MS = 5 * 60 * 1000;      // readings normally arrive every minute
 const double   RING_MIN_KWH = 0.05;
 const uint16_t FULL_DAY_SLACK_MIN = 5;            // a baseline this close to midnight is "today"
@@ -85,7 +84,7 @@ bool updateNote(const EnergyView& e) {
         }
     }
     flowSetText(s_note, text);
-    flowSetTextColor(s_note, problem ? COL_ERROR : FLOW_COL_MUTED);
+    flowSetTextColor(s_note, problem ? THEME_ERROR : THEME_MUTED);
     return old;
 }
 

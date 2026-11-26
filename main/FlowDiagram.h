@@ -3,15 +3,7 @@
 #pragma once
 
 #include "lvgl_port.h"
-
-const uint32_t FLOW_COL_TEXT     = 0xffffff;
-const uint32_t FLOW_COL_MUTED    = 0x9ca3af;
-const uint32_t FLOW_COL_SOLAR    = 0xff9800;
-const uint32_t FLOW_COL_GRID     = 0x488fc2;    // grid node, and import
-const uint32_t FLOW_COL_EXPORT   = 0x9b72e0;
-const uint32_t FLOW_COL_BATTERY  = 0xf06292;    // battery node, and charging
-const uint32_t FLOW_COL_FROM_BAT = 0x4db6ac;    // discharging
-const uint32_t FLOW_COL_NEUTRAL  = 0xd1d5db;
+#include "Theme.h"
 
 enum FlowPathIndex { PATH_SOLAR_HOME, PATH_SOLAR_BATT, PATH_SOLAR_GRID,
                      PATH_GRID_HOME, PATH_GRID_BATT, PATH_BATT_HOME, PATH_COUNT };
@@ -29,6 +21,8 @@ struct FlowPath {
 // Must live as long as its screen (LVGL points into it): keep it static
 struct FlowDiagram {
     lv_obj_t* screen;
+    lv_obj_t* gridNode;                   // outlines can follow the direction of flow
+    lv_obj_t* batteryNode;
     lv_obj_t* solarValue;
     lv_obj_t* gridValue;                  // two-value diagrams: export
     lv_obj_t* gridValue2;                 // import, otherwise nullptr
@@ -52,6 +46,9 @@ void flowDiagramAnimateDot(FlowPath& path, float kw, float seconds);
 void flowDiagramHideDot(FlowPath& path);
 
 void flowDiagramSetFaded(FlowDiagram& d, bool faded);
+
+void flowDiagramSetOutline(lv_obj_t* node, uint32_t color);
+void flowDiagramSetDotColor(FlowPath& path, uint32_t color);
 
 // Set text or colour only when it differs, so LVGL does not redraw for nothing
 void flowSetText(lv_obj_t* label, const char* text);

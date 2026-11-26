@@ -2,14 +2,15 @@
 #include "PasscodeUI.h"
 #include "Passcode.h"
 #include "lvgl_port.h"
+#include "Theme.h"
 
 #include <stdio.h>
 
 namespace {
 
-const uint32_t COL_BG    = 0x101820;
-const uint32_t COL_TEXT  = 0xffffff;
-const uint32_t COL_ERROR = 0xef4444;
+const uint32_t COL_BG    = THEME_BG;
+const uint32_t COL_TEXT  = THEME_TEXT;
+const uint32_t COL_ERROR = THEME_ERROR;
 const uint32_t IDLE_CLOSE_MS = 30000;
 
 lv_obj_t*   s_panel;              // nullptr while no prompt is showing
@@ -90,6 +91,7 @@ void createBackButton() {
 
 void createEntry() {
     s_box = lv_textarea_create(s_panel);
+    themeStyleField(s_box);
     lv_textarea_set_one_line(s_box, true);
     lv_textarea_set_password_mode(s_box, true);
     lv_textarea_set_max_length(s_box, 8);
@@ -100,6 +102,7 @@ void createEntry() {
     lv_obj_align(s_box, LV_ALIGN_TOP_MID, 0, 130);
 
     lv_obj_t* keyboard = lv_keyboard_create(s_panel);
+    themeStyleKeyboard(keyboard);
     lv_keyboard_set_mode(keyboard, LV_KEYBOARD_MODE_NUMBER);
     lv_keyboard_set_textarea(keyboard, s_box);
     lv_obj_set_size(keyboard, 1024, 300);
