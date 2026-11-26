@@ -173,6 +173,8 @@ Sigenergy, FC 0x04, unit 247 (plant level). From "Sigenergy Modbus Protocol" V2.
   30004 U16 grid sensor status (1 = connected); 30005 S32 grid power (/1000 = kW, + = import);
   30014 U16 /10 SoC; 30031 S32 plant active power (/1000); 30035 S32 PV power (/1000);
   30037 S32 battery power (/1000, + = charging). First register of a 32-bit value is the high word.
+  Energy counters, all-time, U64 /100 kWh, // VERIFY: 30088 PV, 30094 load, 30200 battery charged,
+  30204 discharged, 30216 grid imported, 30220 exported (two block reads, each after a 1.1 s gap).
   The protocol asks for at least 1000 ms between requests: one block read (30004..30038) per poll.
   V2.7 section 4.1 says read-only registers use 0x04; section 6.1 says 0x03. Check on the real inverter.
   V2.7 has no live house load register: load = plant active (30031) + grid (30005), which ignores
@@ -201,8 +203,12 @@ minSocPct, maxSocPct, deviceName, backlightPct (only used when HAVE_BL_PWM is 1)
   and "Reset to AP setup mode" with a confirm dialog. Backlight slider only if HAVE_BL_PWM is 1.
 - Only built-in LVGL widgets (label, arc, bar, dropdown, textarea, keyboard, roller, slider, button, list, msgbox,
   and line). Screens are swiped with LV_EVENT_GESTURE + lv_scr_load_anim (user approved 2026-11-26).
-- Screens: dashboard <-> Power Flow (PowerFlowUI.*). Energy totals are planned as a separate further screen;
-  not started, and their data source is not decided.
+- Screens: dashboard <-> Power Flow (PowerFlowUI.*) <-> Energy Today (EnergyUI.*); both diagrams use FlowDiagram.*.
+  Energy (user choices 2026-11-26): inverter's own counters, TODAY only. InverterDriver::readEnergy() (default
+  unsupported; Sigenergy and Simulation implement it), read once a minute by the poll task. EnergyDay.* turns
+  all-time counters into today's totals (pure logic; baseline saved in NVS namespace "energy").
+  Clock.* = SNTP (pool.ntp.org) + Settings.timeZone, an index into an append-only list. Deye/GoodWe energy
+  registers are not researched. The user has no real inverter yet.
 - Fonts: Montserrat 14, 20, 28, 48 only (enabled in components/lv_conf.h).
 - lv_conf.h uses LV_MEM_CUSTOM 1 (PSRAM heap), so lv_mem_monitor() reports nothing useful. After building each screen,
   log free internal and PSRAM heap instead.

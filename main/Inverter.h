@@ -27,6 +27,16 @@ struct InverterData {
     char     status[32];           // "OK", "Connecting", "Modbus error 0x0B", ...
 };
 
+// The inverter's own all-time energy counters, in kWh
+enum EnergyIndex { ENERGY_SOLAR, ENERGY_HOME, ENERGY_CHARGED, ENERGY_DISCHARGED,
+                   ENERGY_IMPORTED, ENERGY_EXPORTED, ENERGY_COUNT };
+
+struct EnergyCounters {
+    double kwh[ENERGY_COUNT];
+};
+
+enum EnergyResult : uint8_t { ENERGY_OK, ENERGY_FAILED, ENERGY_UNSUPPORTED };
+
 void inverterDataInit(InverterData& d);
 void inverterSetStatus(InverterData& d, const char* text);
 
@@ -37,6 +47,13 @@ public:
     virtual ~InverterDriver() {}
     virtual bool poll(InverterData& d) = 0;
     virtual const char* name() = 0;
+
+    // Fills every counter and returns ENERGY_OK, or returns ENERGY_FAILED with a reason in
+    // 'status' (32 bytes). Called from the same task as poll(), only after a good poll().
+    virtual EnergyResult readEnergy(EnergyCounters& out, char* status, size_t statusSize) {
+        (void)out; (void)status; (void)statusSize;
+        return ENERGY_UNSUPPORTED;
+    }
 };
 
 // Factory. The caller owns the returned object (delete it). Returns nullptr on bad type.

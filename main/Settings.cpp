@@ -16,6 +16,39 @@ static void copyStr(char* dst, size_t n, const char* src) {
     dst[n - 1] = '\0';
 }
 
+// The saved setting is the position in this list: only ever add to the end.
+struct TimeZoneChoice { const char* name; const char* rule; };
+static const TimeZoneChoice TIME_ZONES[] = {
+    {"UTC",                "UTC0"},
+    {"Perth",              "AWST-8"},
+    {"Darwin",             "ACST-9:30"},
+    {"Adelaide",           "ACST-9:30ACDT,M10.1.0,M4.1.0/3"},
+    {"Brisbane",           "AEST-10"},
+    {"Sydney/Melbourne",   "AEST-10AEDT,M10.1.0,M4.1.0/3"},
+    {"New Zealand",        "NZST-12NZDT,M9.5.0,M4.1.0/3"},
+    {"Singapore/HK",       "<+08>-8"},
+    {"India",              "IST-5:30"},
+    {"Japan",              "JST-9"},
+    {"South Africa",       "SAST-2"},
+    {"Central Europe",     "CET-1CEST,M3.5.0,M10.5.0/3"},
+    {"UK/Ireland",         "GMT0BST,M3.5.0/1,M10.5.0"},
+    {"US Eastern",         "EST5EDT,M3.2.0,M11.1.0"},
+    {"US Central",         "CST6CDT,M3.2.0,M11.1.0"},
+    {"US Mountain",        "MST7MDT,M3.2.0,M11.1.0"},
+    {"US Pacific",         "PST8PDT,M3.2.0,M11.1.0"},
+    // Tasmania: daylight saving from the first Sunday in October to the first Sunday in April
+    {"Hobart",             "AEST-10AEDT,M10.1.0,M4.1.0/3"},
+};
+
+uint8_t settingsTimeZoneCount() { return sizeof(TIME_ZONES) / sizeof(TIME_ZONES[0]); }
+
+static const TimeZoneChoice& timeZoneAt(uint8_t index) {
+    return TIME_ZONES[index < settingsTimeZoneCount() ? index : 0];
+}
+
+const char* settingsTimeZoneName(uint8_t index) { return timeZoneAt(index).name; }
+const char* settingsTimeZoneRule(uint8_t index) { return timeZoneAt(index).rule; }
+
 uint8_t settingsDefaultUnitId(uint8_t t) {
     switch (t) {
         case INV_SIGENERGY: return 247;
@@ -64,6 +97,7 @@ void settingsSanitize(Settings& s) {
     if (!(s.maxSocPct > s.minSocPct) || s.maxSocPct > 100.0f) s.maxSocPct = 100.0f;
     if (s.backlightPct < 5) s.backlightPct = 5;
     if (s.backlightPct > 100) s.backlightPct = 100;
+    if (s.timeZone >= settingsTimeZoneCount()) s.timeZone = 0;
 }
 
 // Keys and value types match the Arduino version (floats are 4-byte blobs).
@@ -106,6 +140,7 @@ bool settingsLoad() {
     readFloat(h, "maxSoc", s.maxSocPct);
     readStr(h, "name", s.deviceName, sizeof(s.deviceName));
     nvs_get_u8(h, "blPct", &s.backlightPct);
+    nvs_get_u8(h, "tz", &s.timeZone);
     nvs_close(h);
 
     settingsSanitize(s);
@@ -124,7 +159,8 @@ static bool writeAll(nvs_handle_t h, const Settings& s) {
         && writeFloat(h, "minSoc", s.minSocPct) == ESP_OK
         && writeFloat(h, "maxSoc", s.maxSocPct) == ESP_OK
         && nvs_set_str(h, "name", s.deviceName) == ESP_OK
-        && nvs_set_u8(h, "blPct", s.backlightPct) == ESP_OK;
+        && nvs_set_u8(h, "blPct", s.backlightPct) == ESP_OK
+        && nvs_set_u8(h, "tz", s.timeZone) == ESP_OK;
 }
 
 bool settingsSave() {

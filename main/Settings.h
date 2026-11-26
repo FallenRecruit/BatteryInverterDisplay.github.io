@@ -25,6 +25,7 @@ struct Settings {
     float    maxSocPct;
     char     deviceName[32];
     uint8_t  backlightPct;      // 5..100
+    uint8_t  timeZone;          // index for settingsTimeZoneName/Rule, 0 = UTC
 };
 
 extern Settings g_settings;
@@ -44,6 +45,10 @@ bool        settingsCommit(const Settings& next);    // replace and save; keeps 
 // Applies a WiFi name/password edit to s. A blank password keeps the saved one, but
 // only for the same network. Returns an error message, or nullptr when accepted.
 const char* settingsApplyWifi(Settings& s, const char* ssid, const char* pass);
+
+uint8_t     settingsTimeZoneCount();
+const char* settingsTimeZoneName(uint8_t index);    // out of range gives UTC
+const char* settingsTimeZoneRule(uint8_t index);    // POSIX TZ string with daylight saving
 
 uint8_t     settingsDefaultUnitId(uint8_t inverterType);
 const char* inverterTypeName(uint8_t inverterType);

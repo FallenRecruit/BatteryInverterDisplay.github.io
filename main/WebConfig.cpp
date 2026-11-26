@@ -74,6 +74,11 @@ esp_err_t handleGetSettings(httpd_req_t* req) {
     addNumber(doc, "minSocPct", s.minSocPct);
     addNumber(doc, "maxSocPct", s.maxSocPct);
     cJSON_AddStringToObject(doc, "deviceName", s.deviceName);
+    cJSON_AddNumberToObject(doc, "timeZone", s.timeZone);
+    cJSON* zones = cJSON_AddArrayToObject(doc, "timeZones");    // names, for the page's list
+    for (uint8_t i = 0; i < settingsTimeZoneCount(); i++) {
+        cJSON_AddItemToArray(zones, cJSON_CreateString(settingsTimeZoneName(i)));
+    }
     return sendJson(req, "200 OK", doc);
 }
 
@@ -252,6 +257,7 @@ const char* applyBatteryAndDevice(const cJSON* in, Settings& s) {
     if (!readFloat(in, "maxSocPct", 0.0f, 100.0f, s.maxSocPct)) return "Maximum charge must be 0 to 100 %";
     if (!(s.maxSocPct > s.minSocPct)) return "Maximum charge must be above minimum charge";
     if (!readText(in, "deviceName", s.deviceName, sizeof(s.deviceName))) return "Device name is too long";
+    if (!readInt(in, "timeZone", 0, settingsTimeZoneCount() - 1, s.timeZone)) return "Unknown time zone";
     return nullptr;
 }
 

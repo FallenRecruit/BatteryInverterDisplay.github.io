@@ -1,5 +1,6 @@
 // UI.cpp - LVGL dashboard (1024x600, dark theme)
 #include "UI.h"
+#include "EnergyUI.h"
 #include "Inverter.h"
 #include "NetManager.h"
 #include "PasscodeUI.h"
@@ -44,7 +45,9 @@ lv_obj_t* s_timeValue;
 lv_obj_t* s_dashboard;
 lv_obj_t* s_flowScreen;
 lv_obj_t* s_statusLabel;
-lv_obj_t* s_flowStatusLabel;           // the same text on the power flow screen
+lv_obj_t* s_flowStatusLabel;           // the same text on the other screens
+lv_obj_t* s_energyScreen;
+lv_obj_t* s_energyStatusLabel;
 
 uint32_t s_staleAfterMs = STALE_MIN_MS;
 uint32_t s_lastDataMs = 0;                     // last good poll; until the first one, when we started
@@ -217,7 +220,7 @@ void refreshStatus(const InverterData& d, uint32_t stale) {
     }
     formatStatus(buf + used, sizeof(buf) - used, d, net);
     uint32_t color = net.mode == NET_AP ? COL_SOLAR : COL_MUTED;
-    for (lv_obj_t* label : {s_statusLabel, s_flowStatusLabel}) {
+    for (lv_obj_t* label : {s_statusLabel, s_flowStatusLabel, s_energyStatusLabel}) {
         setText(label, buf);
         setTextColor(label, stale > 0 ? COL_RED : color);
     }
@@ -232,22 +235,30 @@ void refreshTimerCb(lv_timer_t* timer) {
     uint32_t stale = staleSeconds(d);
     setValuesDimmed(stale > 0);
     powerFlowUpdate(d, stale > 0);
+    EnergyView energy;
+    pollTaskGetEnergy(energy);
+    energyUpdate(energy, d);
     refreshStatus(d, stale);
 }
 
 // ---- Swiping between screens ---------------------------------------------
 
-// Dashboard on the left, power flow on the right. A swipe moves one screen that way.
+// Left to right: dashboard, power flow, energy. A swipe moves one screen that way.
 void onSwipe(lv_event_t*) {
     lv_indev_t* touch = lv_indev_get_act();
     if (!touch) return;
     lv_dir_t direction = lv_indev_get_gesture_dir(touch);
-    lv_obj_t* current = lv_scr_act();
 
-    if (current == s_dashboard && direction == LV_DIR_LEFT) {
-        lv_scr_load_anim(s_flowScreen, LV_SCR_LOAD_ANIM_MOVE_LEFT, PAGE_SLIDE_MS, 0, false);
-    } else if (current == s_flowScreen && direction == LV_DIR_RIGHT) {
-        lv_scr_load_anim(s_dashboard, LV_SCR_LOAD_ANIM_MOVE_RIGHT, PAGE_SLIDE_MS, 0, false);
+    lv_obj_t* pages[] = {s_dashboard, s_flowScreen, s_energyScreen};
+    const int count = sizeof(pages) / sizeof(pages[0]);
+    int current = 0;
+    while (current < count && pages[current] != lv_scr_act()) current++;
+    if (current == count) return;
+
+    if (direction == LV_DIR_LEFT && current + 1 < count) {
+        lv_scr_load_anim(pages[current + 1], LV_SCR_LOAD_ANIM_MOVE_LEFT, PAGE_SLIDE_MS, 0, false);
+    } else if (direction == LV_DIR_RIGHT && current > 0) {
+        lv_scr_load_anim(pages[current - 1], LV_SCR_LOAD_ANIM_MOVE_RIGHT, PAGE_SLIDE_MS, 0, false);
     } else {
         return;
     }
@@ -264,6 +275,12 @@ void createFlowScreen() {
     s_flowScreen = powerFlowCreate();
     createGearButton(s_flowScreen);
     s_flowStatusLabel = createStatusLabel(s_flowScreen);
+}
+
+void createEnergyScreen() {
+    s_energyScreen = energyCreate();
+    createGearButton(s_energyScreen);
+    s_energyStatusLabel = createStatusLabel(s_energyScreen);
 }
 
 }  // namespace
@@ -286,8 +303,10 @@ void uiInit() {
 
     s_statusLabel = createStatusLabel(scr);
     createFlowScreen();
+    createEnergyScreen();
     lv_obj_add_event_cb(s_dashboard, onSwipe, LV_EVENT_GESTURE, NULL);
     lv_obj_add_event_cb(s_flowScreen, onSwipe, LV_EVENT_GESTURE, NULL);
+    lv_obj_add_event_cb(s_energyScreen, onSwipe, LV_EVENT_GESTURE, NULL);
 
     // The poll task took the same interval at startup; changes apply after a reboot
     uint32_t twoPolls = (uint32_t)g_settings.pollSeconds * 2000U + STALE_MARGIN_MS;

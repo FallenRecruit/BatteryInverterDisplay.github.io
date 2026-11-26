@@ -38,6 +38,11 @@ public:
         if (_soc > 100.0f) _soc = 100.0f;
         if (_soc < 0.0f)   _soc = 0.0f;
 
+        const float flows[ENERGY_COUNT] = {solar, load, batt > 0 ? batt : 0, batt < 0 ? -batt : 0,
+                                           load - solar + batt > 0 ? load - solar + batt : 0,
+                                           load - solar + batt < 0 ? -(load - solar + batt) : 0};
+        for (int i = 0; i < ENERGY_COUNT; i++) _energy.kwh[i] += flows[i] * dtSec * SIM_SPEEDUP / 3600.0f;
+
         d.solarKw   = solar;
         d.loadKw    = load;
         d.batteryKw = batt;
@@ -47,7 +52,13 @@ public:
         return true;
     }
 
+    EnergyResult readEnergy(EnergyCounters& out, char*, size_t) override {
+        out = _energy;
+        return ENERGY_OK;
+    }
+
 private:
+    EnergyCounters _energy = {};        // restarts at zero with the display
     float    _capKwh, _minSoc, _maxSoc, _soc;
     uint32_t _lastMs;
 };

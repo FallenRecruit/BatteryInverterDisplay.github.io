@@ -65,6 +65,8 @@ button:disabled{opacity:.5}
 <fieldset><legend>Device</legend>
 <label for="deviceName">Device name</label>
 <input id="deviceName" maxlength="31">
+<label for="timeZone">Time zone (daily energy totals reset at midnight)</label>
+<select id="timeZone"></select>
 </fieldset>
 <button id="save" disabled>Save and Reboot</button>
 </form>
@@ -74,7 +76,7 @@ button:disabled{opacity:.5}
 const $ = id => document.getElementById(id);
 const TEXT = ['wifiSsid','inverterIp','deviceName'];
 const NUMBERS = ['inverterType','inverterPort','modbusUnitId','pollSeconds',
-                 'batteryCapacityKwh','minSocPct','maxSocPct'];
+                 'batteryCapacityKwh','minSocPct','maxSocPct','timeZone'];
 const UNIT_ID = {0:247, 1:1, 2:247, 3:1};
 const say = text => $('msg').textContent = text;
 
@@ -89,6 +91,7 @@ async function getJson(url, options = {}) {
 }
 
 function fill(s) {
+  $('timeZone').replaceChildren(...s.timeZones.map((name, i) => new Option(name, i)));
   TEXT.concat(NUMBERS).forEach(k => $(k).value = s[k]);
   if (s.wifiPassSet) $('wifiPass').placeholder = 'Saved. Leave blank to keep it';
   $('save').disabled = false;

@@ -93,14 +93,16 @@ touch screen or join the setup network.
 | Battery capacity | Used for time to full or empty |
 | Minimum / maximum charge | Web page only; defaults 10% and 100% |
 | Device name | Web page only |
+| Time zone | For Energy Today's midnight; default UTC; daylight saving is handled |
 | Brightness | Touch screen only, 5 to 100% |
 
 Saving restarts the display. **Reset to AP setup mode** (touch screen) forgets only the WiFi network.
 
 ## Screens
 
-**Swipe left** on the dashboard for **Power Flow**, and **swipe right** to go back. The gear and
-the status line are on both. The display always starts on the dashboard.
+Three screens in a row: **dashboard**, **Power Flow**, **Energy Today**. Swipe left for the next
+one and right to go back. The gear and the status line are on all of them. The display always
+starts on the dashboard.
 
 On **Power Flow**, circles show the readings for solar, grid, home and battery. Grid and battery
 show one value whose arrow and colour change: grid right/blue = import, left/purple = export;
@@ -108,6 +110,30 @@ battery down/pink = charging, up/teal = discharging. At zero it is grey with no 
 The dots and the coloured ring around **Home** are an **estimate** from the four readings,
 assuming solar feeds the house first, then the battery, then the grid. The dots stop and the
 values fade when the data is old.
+
+### Energy Today
+
+Today's kWh, from the **inverter's own all-time counters**: today = latest value minus the value
+at the start of the day. Solar and home have one value each. Grid shows export (left arrow) and
+import (right arrow); battery shows charged (down) and discharged (up). The coloured ring around
+**Home** is an **estimate** of its sources. The battery percentage is the live one. No moving dots.
+
+- **Set your time zone** (web page, or the touch settings). It is **UTC** until you do. The time
+  comes from `pool.ntp.org`, so the display needs internet access.
+- Readings are taken once a minute. Old readings (over 5 minutes) fade with a message.
+- The top-left note says `Today, from midnight`, or `Since HH:MM today` when the display did not
+  see the start of the day (first use, switched off over midnight, inverter or type changed, or
+  counters that went backwards). While it stays on past midnight it counts from midnight, to
+  within about a minute.
+- The day's starting values are saved (about once a day), so a restart during the day keeps the
+  totals, including what happened while it was off.
+- **Sigenergy:** counters from protocol V2.7 (PV 30088, load 30094, battery 30200/30204, grid
+  30216/30220). Older firmware may not have them (the note shows `Modbus error 0x02`).
+  **Unverified on real hardware.** They are read with two extra requests, at least 1.1 s apart.
+- **Simulation:** its counters start at zero on every restart, so its day restarts too.
+- **Deye and GoodWe:** energy totals are not supported yet.
+- `modbus_sim.py` provides the Sigenergy counters; they start again when it restarts, and run at
+  its sped-up simulated time (by default one real minute counts as one hour).
 
 ## Reading the screen
 
@@ -222,7 +248,9 @@ is 401, or 429 while locked.
 | `main/ModbusTcp.*` | Modbus TCP client |
 | `main/NetManager.*`, `CaptiveDns.*` | WiFi, setup mode, captive portal |
 | `main/WebConfig.*`, `web_page.html` | Web page and API |
-| `main/UI.*`, `SettingsUI.*` | Dashboard and touch settings |
+| `main/UI.*`, `SettingsUI.*` | Dashboard, swiping and touch settings |
+| `main/FlowDiagram.*`, `PowerFlowUI.*`, `EnergyUI.*` | The shared diagram and its two screens |
+| `main/EnergyDay.*`, `Clock.*` | Today's totals from counters; internet time |
 | `components/waveshare` | Waveshare drivers. Edited only: LVGL task stack 12 KB (`lvgl_port.h`). `arduino_shim/Arduino.h` is a three-function stand-in for one driver |
 | `components/lvgl`, `components/lv_conf.h` | LVGL 8.4.0 and its settings (heap in PSRAM) |
 | `AGENTS.md` | Rules and hardware facts for further development |

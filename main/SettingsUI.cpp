@@ -45,6 +45,7 @@ lv_obj_t* s_port;
 lv_obj_t* s_unit;
 lv_obj_t* s_capacity;
 lv_obj_t* s_poll;
+lv_obj_t* s_timeZone;
 lv_obj_t* s_brightness;
 lv_obj_t* s_brightnessLabel;
 lv_obj_t* s_message;
@@ -135,6 +136,7 @@ const char* readForm(Settings& s) {
     if (!parseInt(lv_textarea_get_text(s_poll), 1, 60, seconds)) return "Poll interval must be 1 to 60 seconds";
     s.pollSeconds = (uint8_t)seconds;
     s.backlightPct = (uint8_t)lv_slider_get_value(s_brightness);
+    s.timeZone = (uint8_t)lv_dropdown_get_selected(s_timeZone);
     return nullptr;
 }
 
@@ -386,6 +388,21 @@ void createInverterColumn(const Settings& s) {
     s_unit = createNumberRow(1, 3, "Unit ID", 3, "0123456789", buf);
 }
 
+void onTimeZoneChosen(lv_event_t*) {
+    hideKeyboard();
+}
+
+void createTimeZoneRow(const Settings& s) {
+    static char names[400];
+    size_t used = 0;
+    for (uint8_t i = 0; i < settingsTimeZoneCount() && used < sizeof(names); i++) {
+        used += snprintf(names + used, sizeof(names) - used, "%s%s", i ? "\n" : "", settingsTimeZoneName(i));
+    }
+    createLabel("Time zone", &lv_font_montserrat_20, COL_MUTED, COLUMN_X[2], ROW_Y[2] + 8);
+    s_timeZone = createDropdown(COLUMN_X[2] + 140, ROW_Y[2], COLUMN_W - 140, names, onTimeZoneChosen);
+    lv_dropdown_set_selected(s_timeZone, s.timeZone);
+}
+
 void createBatteryColumn(const Settings& s) {
     createLabel("Battery and updates", &lv_font_montserrat_20, COL_TEXT, COLUMN_X[2], 74);
     char buf[16];
@@ -393,6 +410,7 @@ void createBatteryColumn(const Settings& s) {
     s_capacity = createNumberRow(2, 0, "Capacity kWh", 7, "0123456789.", buf);
     snprintf(buf, sizeof(buf), "%u", (unsigned)s.pollSeconds);
     s_poll = createNumberRow(2, 1, "Poll seconds", 2, "0123456789", buf);
+    createTimeZoneRow(s);
 }
 
 void createLowerArea(const Settings& s) {

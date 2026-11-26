@@ -1,5 +1,6 @@
 // main.cpp - start-up order and periodic memory log
 #include "Board.h"
+#include "Clock.h"
 #include "NetManager.h"
 #include "PollTask.h"
 #include "Settings.h"
@@ -93,6 +94,7 @@ extern "C" void app_main(void) {
     }
     logMemory();                       // heap after building the dashboard
     netBegin(g_settings);              // before the web server: it starts the TCP/IP stack
+    clockStart(g_settings);            // needs the TCP/IP stack
     if (!webConfigStart()) ESP_LOGE(TAG_MAIN, "Web server did not start");
 
     for (;;) {

@@ -5,9 +5,13 @@
 // V2.7 has no live house load register: load is calculated as plant active + grid power.
 // That ignores third-party solar and Sigenergy AC EV chargers.
 // The protocol asks for at least 1 s between requests, so each poll makes ONE block read.
+// Energy totals take two more reads, each sent at least 1.1 s after the request before it.
 #include "Inverter.h"
 #include "ModbusTcp.h"
 #include "NetManager.h"
+#include <string.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 namespace {
 
@@ -36,6 +40,22 @@ const uint16_t BLOCK_FIRST = 30004;
 const uint16_t BLOCK_COUNT = 30038 - BLOCK_FIRST + 1;    // up to the end of battery power
 const float    MAX_NEGATIVE_NOISE_KW = 0.05f;
 
+// All-time energy counters: V2.7 "plant running information", all U64, kWh * 100. VERIFY.
+struct EnergyRegister { const char* name; uint16_t address; EnergyIndex index; };
+const EnergyRegister ENERGY_REGISTERS[] = {
+    {"PV total generation",   30088, ENERGY_SOLAR},        // VERIFY
+    {"total load use",        30094, ENERGY_HOME},         // VERIFY
+    {"battery total charged", 30200, ENERGY_CHARGED},      // VERIFY
+    {"battery total discharged", 30204, ENERGY_DISCHARGED},// VERIFY
+    {"total imported",        30216, ENERGY_IMPORTED},     // VERIFY
+    {"total exported",        30220, ENERGY_EXPORTED},     // VERIFY
+};
+struct EnergyBlock { uint16_t first; uint16_t count; };
+const EnergyBlock ENERGY_BLOCKS[] = {{30088, 10}, {30200, 24}};
+const uint16_t ENERGY_MAX_BLOCK = 24;
+const uint32_t REQUEST_GAP_MS = 1100;
+const double   MAX_PLAUSIBLE_KWH = 1.0e9;      // rejects "no value" patterns such as all ones
+
 class SigenergyDriver : public InverterDriver {
 public:
     explicit SigenergyDriver(const Settings& s) : _client(s.inverterIp, s.inverterPort, s.modbusUnitId) {}
@@ -63,7 +83,38 @@ public:
         return publish(value, d);
     }
 
+    EnergyResult readEnergy(EnergyCounters& out, char* status, size_t statusSize) override {
+        EnergyCounters result = {};
+        for (const EnergyBlock& block : ENERGY_BLOCKS) {
+            vTaskDelay(pdMS_TO_TICKS(REQUEST_GAP_MS));
+            uint16_t words[ENERGY_MAX_BLOCK];
+            ModbusStatus read = _client.read(BLOCK_FUNCTION, block.first, block.count, words);
+            if (read != MODBUS_OK) {
+                modbusStatusText(read, _client.exceptionCode(), status, statusSize);
+                return ENERGY_FAILED;
+            }
+            if (!decodeEnergy(block, words, result)) {
+                strlcpy(status, "Energy value out of range", statusSize);
+                return ENERGY_FAILED;
+            }
+        }
+        out = result;
+        return ENERGY_OK;
+    }
+
 private:
+    static bool decodeEnergy(const EnergyBlock& block, const uint16_t* words, EnergyCounters& out) {
+        for (const EnergyRegister& reg : ENERGY_REGISTERS) {
+            if (reg.address < block.first || reg.address >= block.first + block.count) continue;
+            const uint16_t* w = words + (reg.address - block.first);
+            uint64_t raw = (uint64_t)w[0] << 48 | (uint64_t)w[1] << 32 | (uint64_t)w[2] << 16 | w[3];
+            double kwh = (double)raw / 100.0;
+            if (kwh > MAX_PLAUSIBLE_KWH) return false;
+            out.kwh[reg.index] = kwh;
+        }
+        return true;
+    }
+
     static float decode(const Register& reg, const uint16_t (&block)[BLOCK_COUNT]) {
         const uint16_t* words = block + (reg.address - BLOCK_FIRST);
         if (reg.count == 1) return reg.isSigned ? (float)(int16_t)words[0] : (float)words[0];
