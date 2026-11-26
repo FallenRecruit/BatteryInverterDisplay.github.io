@@ -162,11 +162,22 @@ Deye hybrid, FC 0x03, unit 1:
   battery SoC 588 U16 (%); battery power 590 S16 (W, + = discharge, so invert);
   grid power 625 S16 (W, + = import); load power 653 S16 (W); PV1 power 672 and PV2 power 673 U16 (W), sum them.
 GoodWe ET, FC 0x03, unit 247:
-  PV power 35103 U32; battery power 35182 S32 (W, check sign); SoC 37007 U16 (%);
-  meter active power 36025 S32 (W, check sign); load 35172 S32 (W).
-Sigenergy, FC 0x04, unit 247 (plant level). Candidates only, all // VERIFY:
-  SoC 30014 U16 /10; grid sensor active power 30031 S32 (/1000 = kW); plant active power 30035 S32;
-  PV power 30051 S32; battery power register TBD. Treat anything not listed as TBD.
+  PV power = PV1..PV4 at 35105, 35109, 35113, 35117, each U32 (W; 0xFFFFFFFF counts as 0), summed;
+  battery power 35182 S32 (W, check sign); SoC 37007 U16 (%); meter active power 36025 S32 (W, check sign);
+  load 35172 S16, ONE register (W). 32-bit values: first register is the high word (check). All // VERIFY.
+  PV and load layout follow github.com/marcelblijleven/goodwe (community library, user approved 2026-11-26);
+  35103 is PV1 voltage there and in modbus_sim.py. modbus_sim.py serves 35172 since 2026-11-26 (added to match
+  the driver, so it does NOT verify that register).
+Sigenergy, FC 0x04, unit 247 (plant level). From "Sigenergy Modbus Protocol" V2.7 (2025-05-23,
+  sigenergy.com/uploads/us_download/1755488219226583.pdf); all // VERIFY until tested on real hardware:
+  30004 U16 grid sensor status (1 = connected); 30005 S32 grid power (/1000 = kW, + = import);
+  30014 U16 /10 SoC; 30031 S32 plant active power (/1000); 30035 S32 PV power (/1000);
+  30037 S32 battery power (/1000, + = charging). First register of a 32-bit value is the high word.
+  The protocol asks for at least 1000 ms between requests: one block read (30004..30038) per poll.
+  V2.7 section 4.1 says read-only registers use 0x04; section 6.1 says 0x03. Check on the real inverter.
+  V2.7 has no live house load register: load = plant active (30031) + grid (30005), which ignores
+  third-party PV (30194) and AC EV chargers (user approved 2026-11-26). A community integration lists
+  30282 "general load power" (newer protocol, not checked in a Sigenergy document); it is not used.
 
 ## Time to full / empty
 Settings: batteryCapacityKwh, minSocPct (default 10), maxSocPct (default 100).
