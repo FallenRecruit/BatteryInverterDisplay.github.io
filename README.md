@@ -1,0 +1,200 @@
+# Battery Inverter Live Status Display (ESP-IDF)
+
+Live status display for a home battery inverter (Sigenergy, Deye or GoodWe) on a Waveshare
+ESP32-S3-Touch-LCD-7B (1024x600). It shows solar, grid, house load, battery power, battery
+charge and time to full or empty. It is configured on the touch screen or from a web page.
+
+> **No inverter driver has been tested on a real inverter.** All three have only been tested
+> against a simulator that was partly adjusted to match them. See [Inverters](#inverters).
+
+## Why ESP-IDF
+
+An Arduino version of this project ran well until WiFi was started: the picture then tore, shifted
+and wrapped. With this ESP-IDF build the screen stayed stable in testing. These settings are in
+`sdkconfig.defaults`; keep them (the build stops if the first three are missing):
+
+| Setting | Purpose |
+|---|---|
+| `CONFIG_SPIRAM_XIP_FROM_PSRAM` | Run code and read-only data from PSRAM |
+| `CONFIG_ESP32S3_DATA_CACHE_LINE_64B` | 64-byte data cache line |
+| `CONFIG_LCD_RGB_RESTART_IN_VSYNC` | Restart the screen transfer every frame |
+| `CONFIG_ESP_MAIN_TASK_AFFINITY_CPU1` | Screen interrupt on core 1, away from WiFi on core 0 |
+
+Which of the changes cured it was never isolated. The Waveshare driver keeps its 30 MHz pixel
+clock and 10-line bounce buffer.
+
+## Build and upload
+
+You need **ESP-IDF 5.5.5**. LVGL 8.4.0 is included in `components/lvgl`, and no component
+downloads are needed. In PowerShell, from this folder, activate ESP-IDF once per window
+(note the leading dot; adjust the path to your install):
+
+```powershell
+. C:\Users\Fallen\esp-idf-v5.5.5\export.ps1
+```
+
+```powershell
+$env:IDF_COMPONENT_MANAGER = "0"
+```
+
+Build, then upload through the board's UART USB port (change `COM9` if needed):
+
+```powershell
+idf.py -B C:\Users\Fallen\idf-build\inverter build
+```
+
+```powershell
+idf.py -B C:\Users\Fallen\idf-build\inverter -p COM9 flash monitor
+```
+
+- `-B` keeps build output out of this (synced) folder. Leave the monitor with `Ctrl+]`.
+- Close other serial monitors first; only one program can use the COM port.
+- `sdkconfig` is generated. After changing `sdkconfig.defaults`, delete `sdkconfig` and rebuild.
+- A normal upload keeps your saved settings. `erase-flash` removes them.
+
+## First setup
+
+1. With no saved network, or if it cannot connect within 20 seconds, the display starts the
+   WiFi network **InverterDisplay-Setup** (password `inverter123`). The status line turns yellow.
+2. Join it. The setup page should open by itself; otherwise open `http://192.168.4.1`.
+3. Enter your **2.4 GHz** network and password, choose the inverter, then **Save and Reboot**.
+4. The status line then shows the display's IP address. Open it in a browser to change settings.
+
+A DHCP reservation in your router stops that address changing. You can also do all of this on
+the screen: tap the gear.
+
+**If WiFi drops**, the display reconnects by itself. **If it is in setup mode and has a saved
+network** (for example, the router was slow after a power cut), it retries that network after
+3 minutes with nobody on the setup network, and keeps repeating. While it retries, the setup
+network disappears for up to 20 seconds. To change a network that no longer exists, use the
+touch screen or join the setup network.
+
+## Settings
+
+| Setting | Notes |
+|---|---|
+| WiFi name and password | A blank password keeps the saved one only if the name is unchanged |
+| Inverter type | Choosing a type fills in its usual unit ID. **Simulation** is the default |
+| Inverter IP, port, unit ID | Port 502 is usual for Modbus TCP |
+| Poll interval | 1 to 60 seconds, default 5 |
+| Battery capacity | Used for time to full or empty |
+| Minimum / maximum charge | Web page only; defaults 10% and 100% |
+| Device name | Web page only |
+| Brightness | Touch screen only, 5 to 100% |
+
+Saving restarts the display. **Reset to AP setup mode** (touch screen) forgets only the WiFi network.
+
+## Reading the screen
+
+- **Grid:** positive and red = importing; negative and green = exporting.
+- **Battery power:** positive and green = charging; negative and orange = discharging.
+- **Time to full / empty:** from battery capacity, charge limits and a 5-reading average of
+  battery power. Shows `Idle` when the battery is neither charging nor discharging.
+- **Faded values and a red `NO NEW DATA for N s`:** no successful reading for 30 seconds (or
+  for two poll intervals plus 10 seconds, if that is longer). The last good values stay visible.
+- **Top right:** free memory in KB (`min` = lowest since start, `block` = largest free piece).
+
+| Inverter status | Meaning / first things to check |
+|---|---|
+| `OK` | Last reading succeeded |
+| `Waiting for WiFi` | Not connected to your network (always so in setup mode) |
+| `Modbus connect failed` | No TCP connection: IP, port, inverter or simulator running, firewall |
+| `Modbus timeout` | Connected but no reply: unit ID, gateway, busy device |
+| `Modbus connection closed` | The other end closed it; some devices allow only one client |
+| `Modbus error 0xNN` | The device refused. `02` usually means a register it does not have |
+| `Modbus bad response` | The reply failed a validity check |
+| `... out of range` | A value was implausible, so the whole reading was rejected |
+| `Grid sensor not connected` | Sigenergy reports no grid sensor |
+
+## Inverters
+
+Only plain **Modbus TCP** is supported. Register tables are at the top of each `main/Inv*.cpp`.
+
+| Type | Unit ID | Function | Source of the register map | Not verified / limits |
+|---|---|---|---|---|
+| Deye hybrid | 1 | 3 | Project notes written from memory | Every address and sign |
+| GoodWe ET | 247 | 3 | Project notes; solar and load layout from the community library [marcelblijleven/goodwe](https://github.com/marcelblijleven/goodwe) | Every address; battery and meter directions |
+| Sigenergy | 247 | 4 | [Sigenergy Modbus Protocol V2.7](https://www.sigenergy.com/uploads/us_download/1755488219226583.pdf) | Everything on real hardware; see below |
+
+- **Deye:** the usual WiFi logger stick (port 8899) speaks Solarman V5, which is **not**
+  supported. You need real Modbus TCP, for example an RS485-to-network gateway.
+- **GoodWe:** the native protocol (UDP 8899) is not supported. Your LAN/WiFi module must offer
+  Modbus TCP.
+- **Sigenergy:**
+  - V2.7 has no live house load register. Load is **calculated** as plant active power + grid
+    power. It ignores third-party solar and Sigenergy AC EV chargers. If the result is clearly
+    negative, the status shows `Sigenergy load out of range` and values stop updating.
+  - Section 4.1 of the document says to use function 4, section 6.1 says 3. The driver uses 4.
+  - The document asks for at least 1 second between requests; the driver makes one per poll.
+  - Newer protocol versions exist and were not checked.
+
+### Checking registers on a real inverter
+
+Set the inverter's IP, port and unit ID, then read raw values in a browser:
+
+`http://DISPLAY-IP/api/modbus?fc=3&addr=588&count=1`
+
+`fc` is 3 or 4, `count` is 1 to 125. It always uses the **saved** inverter address. Each request
+opens a new connection while the driver may hold another, so a device that allows one client may
+refuse it. Do not call it rapidly. Compare the values with the maker's app at the same moment,
+including while charging, discharging, importing and exporting to check directions.
+
+## Testing with the simulator
+
+`modbus_sim.py` is kept in the folder **above** this project (it is not part of the stage zips).
+It needs only Python. From that folder:
+
+```powershell
+python modbus_sim.py --port 1502 --preset charging
+```
+
+Set the display's inverter IP to the PC's address, port 1502, and the unit ID above. Windows may
+ask to allow Python through the firewall. Type `help` for commands, for example `preset
+discharging`, `mode timeout`, `mode ok`, or `auto` for changing values (expect small differences
+then, because readings are not taken at the same instant).
+
+A passing simulator test does **not** verify a register map: lines for GoodWe load and the
+Sigenergy grid sensor status were added to match the drivers. `--strict` breaks the Sigenergy
+driver, which reads one block that includes registers the simulator does not define.
+
+## Web API
+
+| Request | Result |
+|---|---|
+| `GET /` | Settings page |
+| `GET /api/settings` | Current settings; the WiFi password is always blank |
+| `POST /api/settings` | JSON body with `Content-Type: application/json`; saves and restarts |
+| `GET /api/scan` | `{"scanning":true}` until results are ready; ask again |
+| `GET /api/status` | Live readings, status and WiFi state |
+| `GET /api/modbus?fc=&addr=&count=` | Raw registers from the saved inverter |
+
+## Known issues and security
+
+- **Slow new network connections:** opening a TCP connection from the display, and sometimes to
+  it, often took about 1 second and occasionally 3 seconds or more. Pings and already-open
+  connections were fine. The cause is unknown. In one rapid test only 20 of 40 new Modbus
+  connections finished within the 2-second limit. The drivers keep their connection open.
+- Once, during testing, every `/api/modbus` request got no reply within 10 seconds. It did not
+  happen in later runs and was not explained.
+- **No login and no HTTPS.** Anyone on your network can read and change settings. In setup mode,
+  anyone nearby who knows the fixed password can too.
+- The WiFi password is stored **unencrypted** in the board's flash.
+- The ESP-IDF task watchdog only logs a warning if a core is starved; it does not restart.
+
+## Project layout
+
+| Path | Contents |
+|---|---|
+| `main/main.cpp`, `Board.*` | Start-up, board and brightness |
+| `main/Settings.*` | Settings stored in NVS |
+| `main/Inverter.*`, `Inv*.cpp`, `PollTask.*` | Data model, drivers, background polling |
+| `main/ModbusTcp.*` | Modbus TCP client |
+| `main/NetManager.*`, `CaptiveDns.*` | WiFi, setup mode, captive portal |
+| `main/WebConfig.*`, `web_page.html` | Web page and API |
+| `main/UI.*`, `SettingsUI.*` | Dashboard and touch settings |
+| `components/waveshare` | Waveshare drivers. Edited only: LVGL task stack 12 KB (`lvgl_port.h`). `arduino_shim/Arduino.h` is a three-function stand-in for one driver |
+| `components/lvgl`, `components/lv_conf.h` | LVGL 8.4.0 and its settings (heap in PSRAM) |
+| `AGENTS.md` | Rules and hardware facts for further development |
+
+Brightness note: the board's brightness value is inverted (0 is brightest).
+`boardSetBacklightPct()` handles this.

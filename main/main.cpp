@@ -1,4 +1,4 @@
-// main.cpp - stage 6: adds the Modbus TCP client (used by /api/modbus)
+// main.cpp - start-up order and periodic memory log
 #include "Board.h"
 #include "NetManager.h"
 #include "PollTask.h"

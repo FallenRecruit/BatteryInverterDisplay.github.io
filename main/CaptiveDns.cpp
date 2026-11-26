@@ -1,5 +1,6 @@
 // CaptiveDns.cpp - minimal DNS responder (RFC 1035 message format)
 #include "CaptiveDns.h"
+#include "NetManager.h"
 
 #include <stdint.h>
 #include <string.h>
@@ -68,6 +69,9 @@ void dnsTask(void* param) {
             vTaskDelay(pdMS_TO_TICKS(100));
             continue;
         }
+        NetInfo net;
+        netGetInfo(net);
+        if (net.mode != NET_AP) continue;                 // back on the home network: stay silent
         size_t reply = buildReply(packet, (size_t)received);
         if (reply > 0) sendto(sock, packet, reply, 0, (sockaddr*)&from, fromLength);
     }

@@ -20,6 +20,8 @@ const lv_coord_t ROW_Y[2] = {64, 320};
 const uint32_t UI_REFRESH_MS = 500;
 const uint32_t MEM_REFRESH_MS = 2000;          // slow, to limit extra redraws
 const float    IDLE_KW       = 0.05f;
+const uint32_t STALE_MIN_MS    = 30000;        // warn after this long without new data...
+const uint32_t STALE_MARGIN_MS = 10000;        // ...or later if two poll intervals plus this is longer
 
 const uint32_t COL_BG      = 0x101820;
 const uint32_t COL_TILE    = 0x1f2937;
@@ -39,6 +41,10 @@ lv_obj_t* s_socValue;
 lv_obj_t* s_timeValue;
 lv_obj_t* s_statusLabel;
 lv_obj_t* s_memLabel;
+
+uint32_t s_staleAfterMs = STALE_MIN_MS;
+uint32_t s_lastDataMs = 0;                     // last good poll; until the first one, when we started
+bool     s_dimmed = false;
 
 lv_obj_t* createLabel(lv_obj_t* parent, const char* text, const lv_font_t* font, uint32_t color) {
     lv_obj_t* label = lv_label_create(parent);
@@ -158,24 +164,56 @@ void refreshValues(const InverterData& d) {
     setText(s_timeValue, buf);
 }
 
-void refreshStatus(const InverterData& d) {
-    NetInfo net;
-    netGetInfo(net);
+// ---- Old data ------------------------------------------------------------
 
-    char buf[192];
+// Values stay visible but faded once they are too old to trust
+void setValuesDimmed(bool dimmed) {
+    if (dimmed == s_dimmed) return;
+    s_dimmed = dimmed;
+    lv_obj_t* values[] = {s_solarValue, s_gridValue, s_loadValue, s_battValue, s_socArc, s_timeValue};
+    for (lv_obj_t* value : values) {
+        lv_obj_set_style_opa(value, dimmed ? LV_OPA_40 : LV_OPA_COVER, 0);
+    }
+}
+
+// Seconds without new data if that is long enough to warn about, otherwise 0.
+// Keeps its own timestamp, so a busy data mutex cannot raise a false warning.
+uint32_t staleSeconds(const InverterData& d) {
+    if (d.valid) s_lastDataMs = d.lastOkMillis;
+    uint32_t age = inverterMillis() - s_lastDataMs;     // unsigned: safe across the 49-day wrap
+    return age >= s_staleAfterMs ? age / 1000 : 0;
+}
+
+// ---- Status line ---------------------------------------------------------
+
+void formatStatus(char* buf, size_t size, const InverterData& d, const NetInfo& net) {
     if (net.mode == NET_AP) {
-        snprintf(buf, sizeof(buf),
+        snprintf(buf, size,
                  "Setup mode: join WiFi \"%s\" (password %s), open http://%s   |   Inverter: %s",
                  net.ssid, NET_AP_PASSWORD, net.ip, d.status);
     } else {
         const char* state = "Disconnected from";
         if (net.connected)                   state = "Connected to";
         else if (net.mode == NET_CONNECTING) state = "Connecting to";
-        snprintf(buf, sizeof(buf), "WiFi: %s %s    |    Inverter: %s    |    IP: %s",
+        snprintf(buf, size, "WiFi: %s %s    |    Inverter: %s    |    IP: %s",
                  state, net.ssid, d.status, net.ip);
     }
+}
+
+void refreshStatus(const InverterData& d, uint32_t stale) {
+    NetInfo net;
+    netGetInfo(net);
+
+    char buf[224];
+    size_t used = 0;
+    if (stale > 0) {
+        used = snprintf(buf, sizeof(buf), "NO NEW DATA for %u s   |   ", (unsigned)stale);
+    }
+    formatStatus(buf + used, sizeof(buf) - used, d, net);
     setText(s_statusLabel, buf);
-    setTextColor(s_statusLabel, net.mode == NET_AP ? COL_SOLAR : COL_MUTED);
+
+    uint32_t color = net.mode == NET_AP ? COL_SOLAR : COL_MUTED;
+    setTextColor(s_statusLabel, stale > 0 ? COL_RED : color);
 }
 
 // ---- Memory diagnostics --------------------------------------------------
@@ -232,7 +270,9 @@ void refreshTimerCb(lv_timer_t* timer) {
     InverterData d;
     pollTaskGetData(d);
     if (d.valid) refreshValues(d);               // keep "--" until real data arrives
-    refreshStatus(d);
+    uint32_t stale = staleSeconds(d);
+    setValuesDimmed(stale > 0);
+    refreshStatus(d, stale);
 }
 
 }  // namespace
@@ -255,6 +295,11 @@ void uiInit() {
     lv_obj_align(s_statusLabel, LV_ALIGN_BOTTOM_MID, 0, -10);
 
     createMemoryReadout(scr);
+
+    // The poll task took the same interval at startup; changes apply after a reboot
+    uint32_t twoPolls = (uint32_t)g_settings.pollSeconds * 2000U + STALE_MARGIN_MS;
+    s_staleAfterMs = twoPolls > STALE_MIN_MS ? twoPolls : STALE_MIN_MS;
+    s_lastDataMs = inverterMillis();
 
     refreshTimerCb(NULL);
     lv_timer_create(refreshTimerCb, UI_REFRESH_MS, NULL);   // period is in milliseconds

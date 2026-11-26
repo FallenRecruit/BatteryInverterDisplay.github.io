@@ -19,6 +19,7 @@ namespace {
 const char* TAG_NET = "net";
 
 const uint32_t CONNECT_TIMEOUT_MS = 20000;
+const int64_t  AP_RETRY_US        = 180LL * 1000 * 1000;   // how often setup mode retries the saved network
 const int64_t  RETRY_US           = 5 * 1000 * 1000;
 const int64_t  SCAN_TIMEOUT_US    = 15 * 1000 * 1000;
 const EventBits_t BIT_CONNECTED   = 1 << 0;
@@ -36,6 +37,7 @@ NetNetwork         s_scanResults[NET_SCAN_MAX];
 int                s_scanCount = 0;
 
 wifi_config_t s_staConfig;
+char          s_savedSsid[33] = "";                      // empty: stay in setup mode
 volatile bool s_stationWanted = false;                   // false stops all reconnecting
 
 void updateInfo(NetMode mode, bool connected, const char* ip) {
@@ -155,10 +157,42 @@ bool connectFirstTime() {
     return false;
 }
 
-void netTask(void*) {
-    if (s_staConfig.sta.ssid[0] == '\0' || !connectFirstTime()) {
+// If the station list cannot be read, assume somebody is there
+bool setupNetworkInUse() {
+    wifi_sta_list_t stations = {};
+    return esp_wifi_ap_get_sta_list(&stations) != ESP_OK || stations.num > 0;
+}
+
+// Setup mode with a saved network: the router may only have been slow to start, so try it
+// again now and then. Never while a device is on the setup network, and only after it has
+// been free for the whole interval. Returns once connected.
+void retryFromSetupMode() {
+    int64_t quietSince = esp_timer_get_time();
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(1000));
+        if (setupNetworkInUse()) {
+            quietSince = esp_timer_get_time();
+            continue;
+        }
+        if (esp_timer_get_time() - quietSince < AP_RETRY_US) continue;
+
+        ESP_LOGI(TAG_NET, "Trying the saved network again");
+        esp_wifi_stop();
+        xEventGroupClearBits(s_events, BIT_CONNECTED);
+        setSsid(s_savedSsid);
+        updateInfo(NET_CONNECTING, false, "--");
+        if (connectFirstTime()) return;
         startAp();
-        vTaskDelete(nullptr);
+        quietSince = esp_timer_get_time();
+    }
+}
+
+void netTask(void*) {
+    bool haveNetwork = s_savedSsid[0] != '\0';
+    if (!haveNetwork || !connectFirstTime()) {
+        startAp();
+        if (!haveNetwork) vTaskDelete(nullptr);
+        retryFromSetupMode();
     }
     int64_t lastRetry = 0;
     for (;;) {                                            // reconnect if the link drops
@@ -178,7 +212,8 @@ void netBegin(const Settings& s) {
     memset(&s_staConfig, 0, sizeof(s_staConfig));
     memcpy(s_staConfig.sta.ssid, s.wifiSsid, strnlen(s.wifiSsid, sizeof(s_staConfig.sta.ssid)));
     memcpy(s_staConfig.sta.password, s.wifiPass, strnlen(s.wifiPass, sizeof(s_staConfig.sta.password)));
-    setSsid(s.wifiSsid);
+    strlcpy(s_savedSsid, s.wifiSsid, sizeof(s_savedSsid));
+    setSsid(s_savedSsid);
 
     s_events = xEventGroupCreate();
     s_scanMutex = xSemaphoreCreateMutex();
