@@ -4,8 +4,9 @@
 #include "NetManager.h"
 #include "PasscodeUI.h"
 #include "PollTask.h"
+#include "PowerFlowUI.h"
 #include "SettingsUI.h"
-#include "esp_memory_utils.h"
+#include <initializer_list>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -19,7 +20,7 @@ const lv_coord_t COL_X[3] = {12, 349, 686};
 const lv_coord_t ROW_Y[2] = {64, 320};
 
 const uint32_t UI_REFRESH_MS = 500;
-const uint32_t MEM_REFRESH_MS = 2000;          // slow, to limit extra redraws
+const uint32_t PAGE_SLIDE_MS = 250;
 const float    IDLE_KW       = 0.05f;
 const uint32_t STALE_MIN_MS    = 30000;        // warn after this long without new data...
 const uint32_t STALE_MARGIN_MS = 10000;        // ...or later if two poll intervals plus this is longer
@@ -40,8 +41,10 @@ lv_obj_t* s_battValue;
 lv_obj_t* s_socArc;
 lv_obj_t* s_socValue;
 lv_obj_t* s_timeValue;
+lv_obj_t* s_dashboard;
+lv_obj_t* s_flowScreen;
 lv_obj_t* s_statusLabel;
-lv_obj_t* s_memLabel;
+lv_obj_t* s_flowStatusLabel;           // the same text on the power flow screen
 
 uint32_t s_staleAfterMs = STALE_MIN_MS;
 uint32_t s_lastDataMs = 0;                     // last good poll; until the first one, when we started
@@ -107,9 +110,11 @@ void onGearClicked(lv_event_t*) {
 void createHeader(lv_obj_t* scr) {
     lv_obj_t* name = createLabel(scr, g_settings.deviceName, &lv_font_montserrat_28, COL_TEXT);
     lv_obj_align(name, LV_ALIGN_TOP_LEFT, 16, 16);
-    lv_obj_set_width(name, 400);                 // leave room for the memory readout
+    lv_obj_set_width(name, 900);                 // stop short of the gear button
     lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
+}
 
+void createGearButton(lv_obj_t* scr) {
     lv_obj_t* gear = lv_btn_create(scr);
     lv_obj_set_size(gear, 56, 48);
     lv_obj_align(gear, LV_ALIGN_TOP_RIGHT, -12, 8);
@@ -211,58 +216,11 @@ void refreshStatus(const InverterData& d, uint32_t stale) {
         used = snprintf(buf, sizeof(buf), "NO NEW DATA for %u s   |   ", (unsigned)stale);
     }
     formatStatus(buf + used, sizeof(buf) - used, d, net);
-    setText(s_statusLabel, buf);
-
     uint32_t color = net.mode == NET_AP ? COL_SOLAR : COL_MUTED;
-    setTextColor(s_statusLabel, stale > 0 ? COL_RED : color);
-}
-
-// ---- Memory diagnostics --------------------------------------------------
-
-const char* memLocation(const void* p) {
-    if (!p) return "none";
-    return esp_ptr_external_ram(p) ? "PSRAM" : "internal";
-}
-
-// "free / total, lowest free since boot, largest single free block" in KB
-void formatHeap(char* buf, size_t len, const char* name, uint32_t caps) {
-    snprintf(buf, len, "%s KB: free %u / %u   min %u   block %u", name,
-             (unsigned)(heap_caps_get_free_size(caps) / 1024),
-             (unsigned)(heap_caps_get_total_size(caps) / 1024),
-             (unsigned)(heap_caps_get_minimum_free_size(caps) / 1024),
-             (unsigned)(heap_caps_get_largest_free_block(caps) / 1024));
-}
-
-// Reports where LVGL memory really is: a live object, a test allocation
-// through LVGL's allocator, and the display's draw buffer.
-void refreshMemory() {
-    char internal[80];
-    char psram[80];
-    formatHeap(internal, sizeof(internal), "Internal", MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    formatHeap(psram, sizeof(psram), "PSRAM", MALLOC_CAP_SPIRAM);
-
-    void* big = lv_mem_alloc(8 * 1024);
-    const char* bigLocation = memLocation(big);
-    if (big) lv_mem_free(big);
-    const void* frame = lv_disp_get_default()->driver->draw_buf->buf1;
-
-    char buf[256];
-    snprintf(buf, sizeof(buf), "%s\n%s\nLVGL objects: %s   8 KB alloc: %s   frame buffer: %s",
-             internal, psram, memLocation(s_memLabel), bigLocation, memLocation(frame));
-    setText(s_memLabel, buf);
-}
-
-void memoryTimerCb(lv_timer_t* timer) {
-    (void)timer;
-    refreshMemory();
-}
-
-void createMemoryReadout(lv_obj_t* scr) {
-    s_memLabel = createLabel(scr, "", &lv_font_montserrat_14, COL_MUTED);
-    lv_obj_set_style_text_align(s_memLabel, LV_TEXT_ALIGN_RIGHT, 0);
-    lv_obj_align(s_memLabel, LV_ALIGN_TOP_RIGHT, -80, 6);   // left of the gear
-    refreshMemory();
-    lv_timer_create(memoryTimerCb, MEM_REFRESH_MS, NULL);
+    for (lv_obj_t* label : {s_statusLabel, s_flowStatusLabel}) {
+        setText(label, buf);
+        setTextColor(label, stale > 0 ? COL_RED : color);
+    }
 }
 
 // Runs in the LVGL task, so no locking here
@@ -273,7 +231,39 @@ void refreshTimerCb(lv_timer_t* timer) {
     if (d.valid) refreshValues(d);               // keep "--" until real data arrives
     uint32_t stale = staleSeconds(d);
     setValuesDimmed(stale > 0);
+    powerFlowUpdate(d, stale > 0);
     refreshStatus(d, stale);
+}
+
+// ---- Swiping between screens ---------------------------------------------
+
+// Dashboard on the left, power flow on the right. A swipe moves one screen that way.
+void onSwipe(lv_event_t*) {
+    lv_indev_t* touch = lv_indev_get_act();
+    if (!touch) return;
+    lv_dir_t direction = lv_indev_get_gesture_dir(touch);
+    lv_obj_t* current = lv_scr_act();
+
+    if (current == s_dashboard && direction == LV_DIR_LEFT) {
+        lv_scr_load_anim(s_flowScreen, LV_SCR_LOAD_ANIM_MOVE_LEFT, PAGE_SLIDE_MS, 0, false);
+    } else if (current == s_flowScreen && direction == LV_DIR_RIGHT) {
+        lv_scr_load_anim(s_dashboard, LV_SCR_LOAD_ANIM_MOVE_RIGHT, PAGE_SLIDE_MS, 0, false);
+    } else {
+        return;
+    }
+    lv_indev_wait_release(touch);       // the same touch must not also press a button
+}
+
+lv_obj_t* createStatusLabel(lv_obj_t* scr) {
+    lv_obj_t* label = createLabel(scr, "", &lv_font_montserrat_14, COL_MUTED);
+    lv_obj_align(label, LV_ALIGN_BOTTOM_MID, 0, -10);
+    return label;
+}
+
+void createFlowScreen() {
+    s_flowScreen = powerFlowCreate();
+    createGearButton(s_flowScreen);
+    s_flowStatusLabel = createStatusLabel(s_flowScreen);
 }
 
 }  // namespace
@@ -283,7 +273,9 @@ void uiInit() {
     lv_obj_set_style_bg_color(scr, lv_color_hex(COL_BG), 0);
     lv_obj_clear_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
 
+    s_dashboard = scr;
     createHeader(scr);
+    createGearButton(scr);
 
     s_solarValue = createValueTile(scr, 0, 0, "Solar", COL_SOLAR);
     s_gridValue  = createValueTile(scr, 1, 0, "Grid", COL_MUTED);
@@ -292,10 +284,10 @@ void uiInit() {
     createSocTile(scr, 1, 1);
     s_timeValue  = createValueTile(scr, 2, 1, "Time to Full / Empty", COL_TEXT);
 
-    s_statusLabel = createLabel(scr, "", &lv_font_montserrat_14, COL_MUTED);
-    lv_obj_align(s_statusLabel, LV_ALIGN_BOTTOM_MID, 0, -10);
-
-    createMemoryReadout(scr);
+    s_statusLabel = createStatusLabel(scr);
+    createFlowScreen();
+    lv_obj_add_event_cb(s_dashboard, onSwipe, LV_EVENT_GESTURE, NULL);
+    lv_obj_add_event_cb(s_flowScreen, onSwipe, LV_EVENT_GESTURE, NULL);
 
     // The poll task took the same interval at startup; changes apply after a reboot
     uint32_t twoPolls = (uint32_t)g_settings.pollSeconds * 2000U + STALE_MARGIN_MS;

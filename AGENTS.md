@@ -199,7 +199,10 @@ minSocPct, maxSocPct, deviceName, backlightPct (only used when HAVE_BL_PWM is 1)
 - Settings screen (touch): WiFi scan list with an on-screen lv_keyboard for the password, inverter type dropdown,
   IP/port/unit ID textareas with a number keyboard, battery capacity, poll seconds, Save and Back buttons,
   and "Reset to AP setup mode" with a confirm dialog. Backlight slider only if HAVE_BL_PWM is 1.
-- Only built-in LVGL widgets (label, arc, bar, dropdown, textarea, keyboard, roller, slider, button, list, msgbox).
+- Only built-in LVGL widgets (label, arc, bar, dropdown, textarea, keyboard, roller, slider, button, list, msgbox,
+  and line). Screens are swiped with LV_EVENT_GESTURE + lv_scr_load_anim (user approved 2026-11-26).
+- Screens: dashboard <-> Power Flow (PowerFlowUI.*). Energy totals are planned as a separate further screen;
+  not started, and their data source is not decided.
 - Fonts: Montserrat 14, 20, 28, 48 only (enabled in components/lv_conf.h).
 - lv_conf.h uses LV_MEM_CUSTOM 1 (PSRAM heap), so lv_mem_monitor() reports nothing useful. After building each screen,
   log free internal and PSRAM heap instead.
@@ -217,6 +220,7 @@ minSocPct, maxSocPct, deviceName, backlightPct (only used when HAVE_BL_PWM is 1)
 - API: GET /api/settings, POST /api/settings (JSON), GET /api/scan, GET /api/status (live InverterData as JSON).
   GET /api/modbus?fc=3&addr=588&count=1 reads raw registers for register verification (added in the Modbus phase).
 - GET /api/settings must never return the WiFi password (send an empty string).
+- The memory readout is on the settings screen, not the dashboard (user request 2026-11-26).
 - Passcode 1111 (SETTINGS_PASSCODE in main/Passcode.h, user request 2026-11-26) guards the touch settings
   screen (PasscodeUI.*) and every /api route (X-Passcode header or ?code=). Every new /api route must set
   needsPasscode in the ROUTES table. 5 wrong tries lock that interface for 30 s.

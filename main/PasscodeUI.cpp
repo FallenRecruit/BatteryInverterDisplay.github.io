@@ -74,6 +74,7 @@ void createPanel() {
     lv_obj_set_style_bg_opa(s_panel, LV_OPA_COVER, 0);
     lv_obj_add_flag(s_panel, LV_OBJ_FLAG_CLICKABLE);   // blocks touches to what is underneath
     lv_obj_clear_flag(s_panel, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_clear_flag(s_panel, LV_OBJ_FLAG_GESTURE_BUBBLE);   // swipes stop here
 }
 
 void createBackButton() {

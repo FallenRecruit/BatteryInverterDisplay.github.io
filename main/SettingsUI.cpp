@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "esp_log.h"
+#include "esp_memory_utils.h"
 #include "esp_system.h"
 #include "lwip/sockets.h"
 
@@ -27,6 +28,7 @@ const lv_coord_t COLUMN_W = 310;
 const lv_coord_t ROW_Y[4] = {108, 164, 220, 276};
 const lv_coord_t KEYBOARD_H = 270;                     // top edge ends up at y = 330
 const uint32_t   TICK_MS = 500;
+const uint8_t    TICKS_PER_MEMORY_UPDATE = 4;            // every 2 s
 const uint32_t   REBOOT_DELAY_MS = 1500;
 
 enum SaveState : uint8_t { SAVE_IDLE, SAVE_BUSY, SAVE_DONE, SAVE_FAILED };
@@ -46,6 +48,7 @@ lv_obj_t* s_poll;
 lv_obj_t* s_brightness;
 lv_obj_t* s_brightnessLabel;
 lv_obj_t* s_message;
+lv_obj_t* s_memLabel;
 lv_obj_t* s_keyboard;
 
 NetNetwork s_networks[NET_SCAN_MAX];
@@ -240,8 +243,48 @@ void onBrightness(lv_event_t*) {
     boardSetBacklightPct((uint8_t)lv_slider_get_value(s_brightness));   // live preview
 }
 
+// ---- Memory diagnostics --------------------------------------------------
+
+const char* memLocation(const void* p) {
+    if (!p) return "none";
+    return esp_ptr_external_ram(p) ? "PSRAM" : "internal";
+}
+
+// "free / total, lowest free since boot, largest single free block" in KB
+void formatHeap(char* buf, size_t len, const char* name, uint32_t caps) {
+    snprintf(buf, len, "%s KB: free %u / %u   min %u   block %u", name,
+             (unsigned)(heap_caps_get_free_size(caps) / 1024),
+             (unsigned)(heap_caps_get_total_size(caps) / 1024),
+             (unsigned)(heap_caps_get_minimum_free_size(caps) / 1024),
+             (unsigned)(heap_caps_get_largest_free_block(caps) / 1024));
+}
+
+// Reports where LVGL memory really is: a live object, a test allocation
+// through LVGL's allocator, and the display's draw buffer.
+void refreshMemory() {
+    char internal[80];
+    char psram[80];
+    formatHeap(internal, sizeof(internal), "Internal", MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    formatHeap(psram, sizeof(psram), "PSRAM", MALLOC_CAP_SPIRAM);
+
+    void* big = lv_mem_alloc(8 * 1024);
+    const char* bigLocation = memLocation(big);
+    if (big) lv_mem_free(big);
+    const void* frame = lv_disp_get_default()->driver->draw_buf->buf1;
+
+    char buf[256];
+    snprintf(buf, sizeof(buf), "%s\n%s\nLVGL objects: %s   8 KB alloc: %s   frame buffer: %s",
+             internal, psram, memLocation(s_memLabel), bigLocation, memLocation(frame));
+    if (strcmp(buf, lv_label_get_text(s_memLabel)) != 0) lv_label_set_text(s_memLabel, buf);
+}
+
 // Runs in the LVGL task
 void onTick(lv_timer_t*) {
+    static uint8_t ticks = 0;
+    if (++ticks >= TICKS_PER_MEMORY_UPDATE) {
+        ticks = 0;
+        refreshMemory();
+    }
     if (s_scanning) {
         // netScan() does not wait for the scan to finish
         NetScanState state = netScan(s_networks, s_networkCount);
@@ -370,6 +413,14 @@ void createLowerArea(const Settings& s) {
                 &lv_font_montserrat_14, COL_MUTED, 16, 566);
 }
 
+// Bottom right, beside the reset button
+void createMemoryReadout() {
+    s_memLabel = createLabel("", &lv_font_montserrat_14, COL_MUTED, 0, 0);
+    lv_obj_set_style_text_align(s_memLabel, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_align(s_memLabel, LV_ALIGN_TOP_RIGHT, -16, 486);
+    refreshMemory();
+}
+
 void createKeyboard() {
     s_keyboard = lv_keyboard_create(s_screen);         // created last so it is on top
     lv_obj_set_size(s_keyboard, 1024, KEYBOARD_H);
@@ -398,6 +449,7 @@ void settingsUiOpen() {
     createInverterColumn(s);
     createBatteryColumn(s);
     createLowerArea(s);
+    createMemoryReadout();
     createKeyboard();
     memset(&s, 0, sizeof(s));                          // held the WiFi password
 

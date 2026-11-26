@@ -97,6 +97,18 @@ touch screen or join the setup network.
 
 Saving restarts the display. **Reset to AP setup mode** (touch screen) forgets only the WiFi network.
 
+## Screens
+
+**Swipe left** on the dashboard for **Power Flow**, and **swipe right** to go back. The gear and
+the status line are on both. The display always starts on the dashboard.
+
+On **Power Flow**, circles show the readings for solar, grid, home and battery. For the grid,
+the left-pointing value is export and the right-pointing one is import. For the battery, down
+is charging and up is discharging. Moving dots show where power is going (faster means more).
+The dots and the coloured ring around **Home** are an **estimate** from the four readings,
+assuming solar feeds the house first, then the battery, then the grid. The dots stop and the
+values fade when the data is old.
+
 ## Reading the screen
 
 - **Grid:** positive and red = importing; negative and green = exporting.
@@ -105,7 +117,8 @@ Saving restarts the display. **Reset to AP setup mode** (touch screen) forgets o
   battery power. Shows `Idle` when the battery is neither charging nor discharging.
 - **Faded values and a red `NO NEW DATA for N s`:** no successful reading for 30 seconds (or
   for two poll intervals plus 10 seconds, if that is longer). The last good values stay visible.
-- **Top right:** free memory in KB (`min` = lowest since start, `block` = largest free piece).
+- **Memory:** shown at the bottom right of the **settings screen** (gear, then passcode): free memory
+  in KB (`min` = lowest since start, `block` = largest free piece). The keyboard covers it while open.
 
 | Inverter status | Meaning / first things to check |
 |---|---|
