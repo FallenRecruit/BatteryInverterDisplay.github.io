@@ -102,9 +102,9 @@ Saving restarts the display. **Reset to AP setup mode** (touch screen) forgets o
 **Swipe left** on the dashboard for **Power Flow**, and **swipe right** to go back. The gear and
 the status line are on both. The display always starts on the dashboard.
 
-On **Power Flow**, circles show the readings for solar, grid, home and battery. For the grid,
-the left-pointing value is export and the right-pointing one is import. For the battery, down
-is charging and up is discharging. Moving dots show where power is going (faster means more).
+On **Power Flow**, circles show the readings for solar, grid, home and battery. Grid and battery
+show one value whose arrow and colour change: grid right/blue = import, left/purple = export;
+battery down/pink = charging, up/teal = discharging. At zero it is grey with no arrow. Moving dots show where power is going (faster means more).
 The dots and the coloured ring around **Home** are an **estimate** from the four readings,
 assuming solar feeds the house first, then the battery, then the grid. The dots stop and the
 values fade when the data is old.

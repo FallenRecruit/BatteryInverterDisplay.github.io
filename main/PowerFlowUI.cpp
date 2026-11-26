@@ -126,13 +126,11 @@ lv_point_t pointAlong(const Path& p, float distance) {
 
 lv_obj_t* s_screen;
 lv_obj_t* s_solarValue;
-lv_obj_t* s_gridExport;
-lv_obj_t* s_gridImport;
+lv_obj_t* s_gridValue;
 lv_obj_t* s_homeValue;
 lv_obj_t* s_socValue;
 lv_obj_t* s_batteryIcon;
-lv_obj_t* s_batteryIn;
-lv_obj_t* s_batteryOut;
+lv_obj_t* s_batteryValue;
 lv_obj_t* s_homeNode;
 lv_obj_t* s_homeArcs[3];          // solar, battery and grid share of the house load
 bool      s_stale = false;
@@ -267,8 +265,7 @@ void createSolarAndGrid() {
 
     lv_obj_t* grid = createNode(250, 306, 76, COL_GRID);
     createPylonIcon(grid);
-    s_gridExport = createNodeLabel(grid, &lv_font_montserrat_20, COL_EXPORT, 72);
-    s_gridImport = createNodeLabel(grid, &lv_font_montserrat_20, COL_GRID, 98);
+    s_gridValue = createNodeLabel(grid, &lv_font_montserrat_20, COL_NEUTRAL, 86);
     createCaption("Grid", 250, 388);
 }
 
@@ -291,11 +288,10 @@ void createHome() {
 
 void createBattery() {
     lv_obj_t* battery = createNode(512, 462, 76, COL_BATTERY);
-    s_socValue = createNodeLabel(battery, &lv_font_montserrat_20, COL_TEXT, 14);
-    s_batteryIcon = createNodeLabel(battery, &lv_font_montserrat_28, COL_TEXT, 40);
+    s_socValue = createNodeLabel(battery, &lv_font_montserrat_20, COL_TEXT, 22);
+    s_batteryIcon = createNodeLabel(battery, &lv_font_montserrat_28, COL_TEXT, 52);
     lv_label_set_text(s_batteryIcon, LV_SYMBOL_BATTERY_2);
-    s_batteryIn = createNodeLabel(battery, &lv_font_montserrat_20, COL_BATTERY, 78);
-    s_batteryOut = createNodeLabel(battery, &lv_font_montserrat_20, COL_FROM_BAT, 104);
+    s_batteryValue = createNodeLabel(battery, &lv_font_montserrat_20, COL_NEUTRAL, 96);
     createCaption("Battery", 512, 541);
 }
 
@@ -312,6 +308,21 @@ void setKw(lv_obj_t* label, const char* prefix, float kw) {
     setText(label, buf);
 }
 
+// One value whose arrow and colour show the direction; grey with no arrow at zero
+struct Direction { const char* arrow; uint32_t color; };
+
+void setDirectedKw(lv_obj_t* label, float kw, Direction whenPositive, Direction whenNegative) {
+    Direction shown = {"", COL_NEUTRAL};
+    if (kw >= 0.005f)       shown = whenPositive;
+    else if (kw <= -0.005f) shown = whenNegative;
+    setKw(label, shown.arrow, fabsf(kw));
+
+    lv_color_t color = lv_color_hex(shown.color);
+    if (lv_obj_get_style_text_color(label, LV_PART_MAIN).full != color.full) {
+        lv_obj_set_style_text_color(label, color, 0);
+    }
+}
+
 const char* batterySymbol(float soc) {
     if (soc >= 87.5f) return LV_SYMBOL_BATTERY_FULL;
     if (soc >= 62.5f) return LV_SYMBOL_BATTERY_3;
@@ -323,10 +334,12 @@ const char* batterySymbol(float soc) {
 void updateValues(const InverterData& d) {
     setKw(s_solarValue, "", positive(d.solarKw));
     setKw(s_homeValue, "", positive(d.loadKw));
-    setKw(s_gridExport, LV_SYMBOL_LEFT " ", positive(-d.gridKw));     // towards the grid
-    setKw(s_gridImport, LV_SYMBOL_RIGHT " ", positive(d.gridKw));     // from the grid
-    setKw(s_batteryIn, LV_SYMBOL_DOWN " ", positive(d.batteryKw));    // charging
-    setKw(s_batteryOut, LV_SYMBOL_UP " ", positive(-d.batteryKw));    // discharging
+    setDirectedKw(s_gridValue, d.gridKw,
+                  {LV_SYMBOL_RIGHT " ", COL_GRID},                    // importing
+                  {LV_SYMBOL_LEFT " ", COL_EXPORT});                  // exporting
+    setDirectedKw(s_batteryValue, d.batteryKw,
+                  {LV_SYMBOL_DOWN " ", COL_BATTERY},                  // charging
+                  {LV_SYMBOL_UP " ", COL_FROM_BAT});                  // discharging
 
     char soc[8];
     snprintf(soc, sizeof(soc), "%d%%", (int)(d.socPct + 0.5f));
@@ -366,8 +379,8 @@ void setFlows(const Flows& f) {
 }
 
 void setFaded(bool faded) {
-    lv_obj_t* values[] = {s_solarValue, s_gridExport, s_gridImport, s_homeValue,
-                          s_socValue, s_batteryIn, s_batteryOut, s_batteryIcon};
+    lv_obj_t* values[] = {s_solarValue, s_gridValue, s_homeValue,
+                          s_socValue, s_batteryValue, s_batteryIcon};
     for (lv_obj_t* value : values) {
         lv_obj_set_style_opa(value, faded ? LV_OPA_60 : LV_OPA_COVER, 0);     // small text: stay readable
     }
