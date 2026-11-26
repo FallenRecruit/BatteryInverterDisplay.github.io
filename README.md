@@ -57,11 +57,24 @@ idf.py -B C:\Users\Fallen\idf-build\inverter -p COM9 flash monitor
 1. With no saved network, or if it cannot connect within 20 seconds, the display starts the
    WiFi network **InverterDisplay-Setup** (password `inverter123`). The status line turns yellow.
 2. Join it. The setup page should open by itself; otherwise open `http://192.168.4.1`.
-3. Enter your **2.4 GHz** network and password, choose the inverter, then **Save and Reboot**.
+3. Enter the passcode (**1111**) and tap **Unlock**. Enter your **2.4 GHz** network and
+   password, choose the inverter, then **Save and Reboot**.
 4. The status line then shows the display's IP address. Open it in a browser to change settings.
 
 A DHCP reservation in your router stops that address changing. You can also do all of this on
-the screen: tap the gear.
+the screen: tap the gear and enter the passcode.
+
+## Passcode
+
+The touch settings screen, the web page and every `/api` address need the passcode **1111**.
+It is `SETTINGS_PASSCODE` in `main/Passcode.h`; changing it means rebuilding and uploading.
+
+- After 5 wrong attempts in a row, attempts are refused for 30 seconds (even the right code).
+  The touch screen and the web count separately. A restart clears the lock.
+- The on-screen prompt closes after 30 seconds without a touch. The settings screen itself
+  stays open until you tap **Back** or **Save**. The web page asks again when reloaded.
+- Programs send the header `X-Passcode: 1111`. For an address typed into a browser, add
+  `code=1111` to it. That leaves the code in the browser history.
 
 **If WiFi drops**, the display reconnects by itself. **If it is in setup mode and has a saved
 network** (for example, the router was slow after a power cut), it retries that network after
@@ -132,7 +145,7 @@ Only plain **Modbus TCP** is supported. Register tables are at the top of each `
 
 Set the inverter's IP, port and unit ID, then read raw values in a browser:
 
-`http://DISPLAY-IP/api/modbus?fc=3&addr=588&count=1`
+`http://DISPLAY-IP/api/modbus?fc=3&addr=588&count=1&code=1111`
 
 `fc` is 3 or 4, `count` is 1 to 125. It always uses the **saved** inverter address. Each request
 opens a new connection while the driver may hold another, so a device that allows one client may
@@ -159,9 +172,12 @@ driver, which reads one block that includes registers the simulator does not def
 
 ## Web API
 
+Everything under `/api` needs the passcode (see [Passcode](#passcode)). Without it the reply
+is 401, or 429 while locked.
+
 | Request | Result |
 |---|---|
-| `GET /` | Settings page |
+| `GET /` | Settings page (asks for the passcode) |
 | `GET /api/settings` | Current settings; the WiFi password is always blank |
 | `POST /api/settings` | JSON body with `Content-Type: application/json`; saves and restarts |
 | `GET /api/scan` | `{"scanning":true}` until results are ready; ask again |
@@ -176,8 +192,10 @@ driver, which reads one block that includes registers the simulator does not def
   connections finished within the 2-second limit. The drivers keep their connection open.
 - Once, during testing, every `/api/modbus` request got no reply within 10 seconds. It did not
   happen in later runs and was not explained.
-- **No login and no HTTPS.** Anyone on your network can read and change settings. In setup mode,
-  anyone nearby who knows the fixed password can too.
+- **The passcode is weak protection.** There is no HTTPS, so it travels unencrypted and can be
+  seen by someone watching the network. 1111 is easy to guess; the 30-second lock only slows
+  guessing (all 4-digit codes would take under a day). In setup mode, anyone nearby who knows
+  the fixed WiFi password reaches the same page. Physical access allows reflashing the board.
 - The WiFi password is stored **unencrypted** in the board's flash.
 - The ESP-IDF task watchdog only logs a warning if a core is starved; it does not restart.
 

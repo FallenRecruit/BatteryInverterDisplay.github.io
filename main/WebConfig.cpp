@@ -4,6 +4,7 @@
 #include "WebConfig.h"
 #include "ModbusTcp.h"
 #include "NetManager.h"
+#include "Passcode.h"
 #include "PollTask.h"
 #include "Settings.h"
 
@@ -148,7 +149,7 @@ void addRegisters(cJSON* doc, const uint16_t* registers, long count) {
 }
 
 esp_err_t handleModbus(httpd_req_t* req) {
-    char query[64];
+    char query[96];
     long function, address, count;
     if (httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK
         || !queryNumber(query, "fc", 3, 4, function)
@@ -351,20 +352,66 @@ esp_err_t handleNotFound(httpd_req_t* req, httpd_err_code_t) {
     return httpd_resp_sendstr(req, "Redirecting to the setup page");
 }
 
+// ---- Passcode ------------------------------------------------------------
+
+// The page sends the X-Passcode header. ?code= works for addresses typed into a browser.
+bool findPasscode(httpd_req_t* req, char* code, size_t size) {
+    esp_err_t err = httpd_req_get_hdr_value_str(req, "X-Passcode", code, size);
+    if (err == ESP_OK || err == ESP_ERR_HTTPD_RESULT_TRUNC) return true;   // too long = wrong
+    char query[96];
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK) return false;
+    err = httpd_query_key_value(query, "code", code, size);
+    return err == ESP_OK || err == ESP_ERR_HTTPD_RESULT_TRUNC;
+}
+
+// Returns true when allowed; otherwise the refusal has been sent
+bool checkPasscode(httpd_req_t* req) {
+    static PasscodeGate gate;                          // only the server task runs this
+    char code[16] = "";
+    char message[64];
+    const char* status = "401 Unauthorized";
+    if (!findPasscode(req, code, sizeof(code))) {
+        snprintf(message, sizeof(message), "Passcode required");      // not counted as a guess
+    } else {
+        uint32_t wait = 0;
+        PasscodeResult result = gate.check(code, wait);
+        if (result == PASSCODE_OK) return true;
+        if (result == PASSCODE_LOCKED) {
+            status = "429 Too Many Requests";
+            snprintf(message, sizeof(message), "Too many wrong tries. Wait %u s", (unsigned)wait);
+        } else {
+            snprintf(message, sizeof(message), "Wrong passcode");
+        }
+    }
+    discardBody(req);
+    sendError(req, status, message);
+    return false;
+}
+
 struct Route {
     const char* uri;
     httpd_method_t method;
     esp_err_t (*handler)(httpd_req_t*);
+    bool needsPasscode;
 };
 
+// Anything under /api must have needsPasscode set. "/" is only the page itself.
 const Route ROUTES[] = {
-    {"/",             HTTP_GET,  handleRoot},
-    {"/api/settings", HTTP_GET,  handleGetSettings},
-    {"/api/settings", HTTP_POST, handlePostSettings},
-    {"/api/scan",     HTTP_GET,  handleScan},
-    {"/api/status",   HTTP_GET,  handleStatus},
-    {"/api/modbus",   HTTP_GET,  handleModbus},
+    {"/",             HTTP_GET,  handleRoot,         false},
+    {"/api/settings", HTTP_GET,  handleGetSettings,  true},
+    {"/api/settings", HTTP_POST, handlePostSettings, true},
+    {"/api/scan",     HTTP_GET,  handleScan,         true},
+    {"/api/status",   HTTP_GET,  handleStatus,       true},
+    {"/api/modbus",   HTTP_GET,  handleModbus,       true},
 };
+
+esp_err_t dispatch(httpd_req_t* req) {
+    const Route* route = (const Route*)req->user_ctx;
+    if (route->needsPasscode && !checkPasscode(req)) {
+        return req->content_len > 0 ? ESP_FAIL : ESP_OK;    // ESP_FAIL closes the connection
+    }
+    return route->handler(req);
+}
 
 }  // namespace
 
@@ -380,7 +427,8 @@ bool webConfigStart() {
         httpd_uri_t uri = {};
         uri.uri = r.uri;
         uri.method = r.method;
-        uri.handler = r.handler;
+        uri.handler = dispatch;
+        uri.user_ctx = (void*)&r;
         if (httpd_register_uri_handler(server, &uri) != ESP_OK) return false;
     }
     if (httpd_register_err_handler(server, HTTPD_404_NOT_FOUND, handleNotFound) != ESP_OK) return false;

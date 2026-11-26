@@ -20,7 +20,14 @@ button:disabled{opacity:.5}
 <body>
 <main>
 <h1>Inverter Display Setup</h1>
-<form id="form">
+<form id="lock">
+<fieldset><legend>Locked</legend>
+<label for="passcode">Passcode</label>
+<input id="passcode" type="password" inputmode="numeric" maxlength="8" autocomplete="off">
+<button id="unlock">Unlock</button>
+</fieldset>
+</form>
+<form id="form" hidden>
 <fieldset><legend>WiFi</legend>
 <button type="button" id="scan">Scan for networks</button>
 <label for="networks">Found networks</label>
@@ -60,8 +67,8 @@ button:disabled{opacity:.5}
 <input id="deviceName" maxlength="31">
 </fieldset>
 <button id="save" disabled>Save and Reboot</button>
-<p id="msg" role="status"></p>
 </form>
+<p id="msg" role="status"></p>
 </main>
 <script>
 const $ = id => document.getElementById(id);
@@ -71,21 +78,40 @@ const NUMBERS = ['inverterType','inverterPort','modbusUnitId','pollSeconds',
 const UNIT_ID = {0:247, 1:1, 2:247, 3:1};
 const say = text => $('msg').textContent = text;
 
-async function getJson(url, options) {
-  const res = await fetch(url, options);
+let passcode = '';       // kept only while this page is open
+
+async function getJson(url, options = {}) {
+  const headers = Object.assign({ 'X-Passcode': passcode }, options.headers);
+  const res = await fetch(url, Object.assign({}, options, { headers }));
   const body = await res.json();
   if (!res.ok) throw new Error(body.error || ('HTTP ' + res.status));
   return body;
 }
 
-async function load() {
+function fill(s) {
+  TEXT.concat(NUMBERS).forEach(k => $(k).value = s[k]);
+  if (s.wifiPassSet) $('wifiPass').placeholder = 'Saved. Leave blank to keep it';
+  $('save').disabled = false;
+}
+
+// The display checks the passcode; the settings only arrive when it is right
+async function unlock(event) {
+  event.preventDefault();
+  passcode = $('passcode').value;
+  if (!passcode) { say('Enter the passcode'); return; }
+  $('unlock').disabled = true;
+  say('Checking...');
   try {
-    const s = await getJson('/api/settings');
-    TEXT.concat(NUMBERS).forEach(k => $(k).value = s[k]);
-    if (s.wifiPassSet) $('wifiPass').placeholder = 'Saved. Leave blank to keep it';
-    $('save').disabled = false;
+    fill(await getJson('/api/settings'));
+    $('lock').hidden = true;
+    $('form').hidden = false;
+    say('');
   } catch (e) {
-    say('Could not load settings: ' + e.message + '. Reload the page.');
+    passcode = '';
+    say(e.message);
+  } finally {
+    $('passcode').value = '';
+    $('unlock').disabled = false;
   }
 }
 
@@ -140,7 +166,7 @@ $('networks').onchange = e => {
 $('inverterType').onchange = e => $('modbusUnitId').value = UNIT_ID[e.target.value];
 $('form').onsubmit = save;
 $('form').noValidate = true;
-load();
+$('lock').onsubmit = unlock;
 </script>
 </body>
 </html>

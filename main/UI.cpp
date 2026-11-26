@@ -2,6 +2,7 @@
 #include "UI.h"
 #include "Inverter.h"
 #include "NetManager.h"
+#include "PasscodeUI.h"
 #include "PollTask.h"
 #include "SettingsUI.h"
 #include "esp_memory_utils.h"
@@ -100,7 +101,7 @@ void createSocTile(lv_obj_t* parent, int col, int row) {
 }
 
 void onGearClicked(lv_event_t*) {
-    settingsUiOpen();
+    passcodeUiOpen(settingsUiOpen);
 }
 
 void createHeader(lv_obj_t* scr) {
