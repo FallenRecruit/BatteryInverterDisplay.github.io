@@ -114,6 +114,9 @@ values fade when the data is old.
 
 ### Energy Today
 
+A 24-hour **clock** in your time zone is at the top right, left of the gear (`--:--` until the
+internet time arrives).
+
 Today's kWh, from the **inverter's own all-time counters**: today = latest value minus the value
 at the start of the day. Solar and home have one value each. Grid shows export (left arrow) and
 import (right arrow); battery shows charged (down) and discharged (up). The coloured ring around

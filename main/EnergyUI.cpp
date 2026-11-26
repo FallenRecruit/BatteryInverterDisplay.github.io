@@ -1,5 +1,6 @@
 // EnergyUI.cpp
 #include "EnergyUI.h"
+#include "Clock.h"
 #include "FlowDiagram.h"
 #include "Settings.h"
 
@@ -14,6 +15,7 @@ const uint16_t FULL_DAY_SLACK_MIN = 5;            // a baseline this close to mi
 
 FlowDiagram s_diagram;                            // static: LVGL points into it
 lv_obj_t*   s_note;                               // under the title
+lv_obj_t*   s_clock;                              // top right, left of the gear
 char        s_inverterName[16];
 char        s_zoneName[24];
 bool        s_faded = false;
@@ -88,6 +90,25 @@ bool updateNote(const EnergyView& e) {
     return old;
 }
 
+// Local time in the chosen zone, 24-hour
+void updateClock() {
+    char text[8] = "--:--";                       // until the internet time arrives
+    uint32_t day;
+    uint16_t minute;
+    if (clockNow(day, minute)) {
+        snprintf(text, sizeof(text), "%02u:%02u", (unsigned)(minute / 60), (unsigned)(minute % 60));
+    }
+    flowSetText(s_clock, text);
+}
+
+void createClock() {
+    s_clock = lv_label_create(s_diagram.screen);
+    lv_obj_set_style_text_font(s_clock, &lv_font_montserrat_28, 0);
+    lv_obj_set_style_text_color(s_clock, lv_color_hex(THEME_TEXT), 0);
+    lv_label_set_text(s_clock, "--:--");
+    lv_obj_align(s_clock, LV_ALIGN_TOP_RIGHT, -84, 16);
+}
+
 }  // namespace
 
 lv_obj_t* energyCreate() {
@@ -99,10 +120,12 @@ lv_obj_t* energyCreate() {
     lv_obj_set_style_text_font(s_note, &lv_font_montserrat_20, 0);
     lv_label_set_text(s_note, "");
     lv_obj_set_pos(s_note, 16, 62);
+    createClock();
     return s_diagram.screen;
 }
 
 void energyUpdate(const EnergyView& energy, const InverterData& live) {
+    updateClock();
     updateTotals(energy);
     updateRing(energy);
     if (live.valid) {
