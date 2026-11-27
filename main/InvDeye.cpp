@@ -2,6 +2,7 @@
 #include "Inverter.h"
 #include "ModbusTcp.h"
 #include "NetManager.h"
+#include <string.h>
 
 namespace {
 
@@ -28,6 +29,23 @@ static_assert(sizeof(REGISTERS) / sizeof(REGISTERS[0]) == REG_TOTAL, "table and 
 
 const float MAX_NEGATIVE_LOAD_NOISE_KW = 0.05f;
 
+// All-time energy counters for three-phase hybrids: U32, LOW word first, kWh * 10. UNVERIFIED:
+// from community projects, not a Deye document. Addresses agree in StephanJoubert/home_assistant_solarman,
+// davidrapan/ha-solarman and kellerza/sunsynk; the word order is how the first and last decode them.
+struct EnergyRegister { const char* name; uint16_t address; EnergyIndex index; };
+const EnergyRegister ENERGY_REGISTERS[] = {
+    {"total battery charge",    516, ENERGY_CHARGED},      // VERIFY
+    {"total battery discharge", 518, ENERGY_DISCHARGED},   // VERIFY
+    {"total grid import",       522, ENERGY_IMPORTED},     // VERIFY
+    {"total grid export",       524, ENERGY_EXPORTED},     // VERIFY
+    {"total load",              527, ENERGY_HOME},         // VERIFY
+    {"total PV",                534, ENERGY_SOLAR},        // VERIFY
+};
+const uint8_t  ENERGY_FUNCTION = 3;
+const uint16_t ENERGY_FIRST = 516;
+const uint16_t ENERGY_COUNT_REGISTERS = 536 - ENERGY_FIRST;    // one read, up to the end of total PV
+const double   MAX_PLAUSIBLE_KWH = 1.0e8;              // rejects "no value" patterns such as all ones
+
 class DeyeDriver : public InverterDriver {
 public:
     explicit DeyeDriver(const Settings& s) : _client(s.inverterIp, s.inverterPort, s.modbusUnitId) {}
@@ -47,6 +65,27 @@ public:
             if (!readValue(REGISTERS[i], value[i], d)) return false;
         }
         return publish(value, d);
+    }
+
+    EnergyResult readEnergy(EnergyCounters& out, char* status, size_t statusSize) override {
+        uint16_t words[ENERGY_COUNT_REGISTERS];
+        ModbusStatus read = _client.read(ENERGY_FUNCTION, ENERGY_FIRST, ENERGY_COUNT_REGISTERS, words);
+        if (read != MODBUS_OK) {
+            modbusStatusText(read, _client.exceptionCode(), status, statusSize);
+            return ENERGY_FAILED;
+        }
+        EnergyCounters result = {};
+        for (const EnergyRegister& reg : ENERGY_REGISTERS) {
+            const uint16_t* w = words + (reg.address - ENERGY_FIRST);
+            double kwh = (double)((uint32_t)w[1] << 16 | w[0]) / 10.0;      // VERIFY: low word first
+            if (kwh > MAX_PLAUSIBLE_KWH) {
+                strlcpy(status, "Energy value out of range", statusSize);
+                return ENERGY_FAILED;
+            }
+            result.kwh[reg.index] = kwh;
+        }
+        out = result;
+        return ENERGY_OK;
     }
 
 private:

@@ -12,6 +12,12 @@ enum InverterType : uint8_t {
     INV_SIM       = 3     // simulation, used until the user picks a real inverter
 };
 
+// Which of GoodWe's two sets of grid import/export totals Energy Today uses
+enum GoodweGridSource : uint8_t {
+    GOODWE_GRID_METER    = 0,   // the smart meter: what crosses the grid connection
+    GOODWE_GRID_INVERTER = 1    // the inverter's own counters: what crosses its AC port
+};
+
 struct Settings {
     char     wifiSsid[33];      // empty = not configured -> AP setup mode
     char     wifiPass[65];
@@ -26,6 +32,7 @@ struct Settings {
     char     deviceName[32];
     uint8_t  backlightPct;      // 5..100
     uint8_t  timeZone;          // index for settingsTimeZoneName/Rule, 0 = UTC
+    uint8_t  goodweGrid;        // GoodweGridSource
 };
 
 extern Settings g_settings;

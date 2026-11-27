@@ -47,6 +47,7 @@ lv_obj_t* s_unit;
 lv_obj_t* s_capacity;
 lv_obj_t* s_poll;
 lv_obj_t* s_timeZone;
+lv_obj_t* s_goodweGrid;
 lv_obj_t* s_brightness;
 lv_obj_t* s_brightnessLabel;
 lv_obj_t* s_message;
@@ -139,6 +140,7 @@ const char* readForm(Settings& s) {
     s.pollSeconds = (uint8_t)seconds;
     s.backlightPct = (uint8_t)lv_slider_get_value(s_brightness);
     s.timeZone = (uint8_t)lv_dropdown_get_selected(s_timeZone);
+    s.goodweGrid = (uint8_t)lv_dropdown_get_selected(s_goodweGrid);
     return nullptr;
 }
 
@@ -403,7 +405,8 @@ void createInverterColumn(const Settings& s) {
     s_unit = createNumberRow(1, 3, "Unit ID", 3, "0123456789", buf);
 }
 
-void onTimeZoneChosen(lv_event_t*) {
+// Choosing from a list closes the keyboard
+void onListChosen(lv_event_t*) {
     hideKeyboard();
 }
 
@@ -414,8 +417,16 @@ void createTimeZoneRow(const Settings& s) {
         used += snprintf(names + used, sizeof(names) - used, "%s%s", i ? "\n" : "", settingsTimeZoneName(i));
     }
     createLabel("Time zone", &lv_font_montserrat_20, COL_MUTED, COLUMN_X[2], ROW_Y[2] + 8);
-    s_timeZone = createDropdown(COLUMN_X[2] + 140, ROW_Y[2], COLUMN_W - 140, names, onTimeZoneChosen);
+    s_timeZone = createDropdown(COLUMN_X[2] + 140, ROW_Y[2], COLUMN_W - 140, names, onListChosen);
     lv_dropdown_set_selected(s_timeZone, s.timeZone);
+}
+
+// List order matches GoodweGridSource. Only used when the inverter type is GoodWe.
+void createGoodweGridRow(const Settings& s) {
+    createLabel("GoodWe grid", &lv_font_montserrat_20, COL_MUTED, COLUMN_X[2], ROW_Y[3] + 8);
+    s_goodweGrid = createDropdown(COLUMN_X[2] + 140, ROW_Y[3], COLUMN_W - 140,
+                                  "Grid meter\nInverter", onListChosen);
+    lv_dropdown_set_selected(s_goodweGrid, s.goodweGrid);
 }
 
 void createBatteryColumn(const Settings& s) {
@@ -426,6 +437,7 @@ void createBatteryColumn(const Settings& s) {
     snprintf(buf, sizeof(buf), "%u", (unsigned)s.pollSeconds);
     s_poll = createNumberRow(2, 1, "Poll seconds", 2, "0123456789", buf);
     createTimeZoneRow(s);
+    createGoodweGridRow(s);
 }
 
 void createLowerArea(const Settings& s) {

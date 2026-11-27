@@ -3,9 +3,14 @@
 // Register layout follows the community library github.com/marcelblijleven/goodwe (et.py),
 // not a GoodWe document. Power directions are not stated there. All of it is UNVERIFIED
 // until checked against GoodWe documents or a real inverter.
+// The library handles the user's target, the single-phase EHA-G20 (ESA series), with this
+// same layout. It must be reached with Modbus TCP enabled in GoodWe's SolarGo app.
+// Panels on a separate solar inverter (a second meter) are not supported.
 #include "Inverter.h"
 #include "ModbusTcp.h"
 #include "NetManager.h"
+#include <math.h>
+#include <string.h>
 
 namespace {
 
@@ -34,9 +39,32 @@ static_assert(sizeof(REGISTERS) / sizeof(REGISTERS[0]) == REG_TOTAL, "table and 
 const float    MAX_NEGATIVE_LOAD_NOISE_KW = 0.05f;
 const uint32_t PV_NOT_AVAILABLE = 0xFFFFFFFF;        // VERIFY: unused PV input
 
+// All-time energy counters from the same library: U32, high word first, kWh * 10. VERIFY.
+struct EnergyRegister { const char* name; uint16_t address; EnergyIndex index; };
+const EnergyRegister INVERTER_ENERGY[] = {
+    {"PV total",                35191, ENERGY_SOLAR},        // VERIFY
+    {"load total",              35203, ENERGY_HOME},         // VERIFY
+    {"battery total charge",    35206, ENERGY_CHARGED},      // VERIFY
+    {"battery total discharge", 35209, ENERGY_DISCHARGED},   // VERIFY
+};
+// Grid totals, choice 1: the inverter's own counters. These measure its AC port.
+const EnergyRegister INVERTER_GRID[] = {
+    {"total export", 35195, ENERGY_EXPORTED},                // VERIFY
+    {"total import", 35200, ENERGY_IMPORTED},                // VERIFY
+};
+const uint16_t ENERGY_FIRST = 35191;
+const uint16_t ENERGY_BLOCK = 35211 - ENERGY_FIRST;          // up to the end of battery discharge
+
+// Grid totals, choice 0 (default): the smart meter. Two 32-bit floats in Wh, export then import.
+const uint16_t METER_FIRST = 36015;                          // VERIFY: export 36015, import 36017
+const uint16_t METER_BLOCK = 4;
+const double   MAX_PLAUSIBLE_KWH = 1.0e8;                    // rejects "no value" patterns
+const uint8_t  ENERGY_FUNCTION = 3;
+
 class GoodweDriver : public InverterDriver {
 public:
-    explicit GoodweDriver(const Settings& s) : _client(s.inverterIp, s.inverterPort, s.modbusUnitId) {}
+    explicit GoodweDriver(const Settings& s)
+        : _client(s.inverterIp, s.inverterPort, s.modbusUnitId), _gridSource(s.goodweGrid) {}
     const char* name() override { return "GoodWe"; }
 
     // d is only changed (apart from the status) when every value was read and is plausible
@@ -55,7 +83,54 @@ public:
         return publish(value, d);
     }
 
+    EnergyResult readEnergy(EnergyCounters& out, char* status, size_t statusSize) override {
+        uint16_t block[ENERGY_BLOCK];
+        if (!readBlock(ENERGY_FIRST, ENERGY_BLOCK, block, status, statusSize)) return ENERGY_FAILED;
+        EnergyCounters result = {};
+        bool good = true;
+        for (const EnergyRegister& reg : INVERTER_ENERGY) good = takeCounter(reg, block, result) && good;
+
+        if (_gridSource == GOODWE_GRID_INVERTER) {
+            for (const EnergyRegister& reg : INVERTER_GRID) good = takeCounter(reg, block, result) && good;
+        } else {
+            uint16_t meter[METER_BLOCK];
+            if (!readBlock(METER_FIRST, METER_BLOCK, meter, status, statusSize)) return ENERGY_FAILED;
+            good = takeMeter(meter, result.kwh[ENERGY_EXPORTED]) && good;
+            good = takeMeter(meter + 2, result.kwh[ENERGY_IMPORTED]) && good;
+        }
+        if (!good) {
+            strlcpy(status, "Energy value out of range", statusSize);
+            return ENERGY_FAILED;
+        }
+        out = result;
+        return ENERGY_OK;
+    }
+
 private:
+    bool readBlock(uint16_t first, uint16_t count, uint16_t* words, char* status, size_t statusSize) {
+        ModbusStatus read = _client.read(ENERGY_FUNCTION, first, count, words);
+        if (read == MODBUS_OK) return true;
+        modbusStatusText(read, _client.exceptionCode(), status, statusSize);
+        return false;
+    }
+
+    static bool takeCounter(const EnergyRegister& reg, const uint16_t* block, EnergyCounters& out) {
+        const uint16_t* w = block + (reg.address - ENERGY_FIRST);
+        double kwh = (double)((uint32_t)w[0] << 16 | w[1]) / 10.0;
+        out.kwh[reg.index] = kwh;
+        return kwh <= MAX_PLAUSIBLE_KWH;
+    }
+
+    // An IEEE-754 float, high word first
+    static bool takeMeter(const uint16_t* w, double& kwh) {
+        uint32_t raw = (uint32_t)w[0] << 16 | w[1];
+        float wattHours;
+        static_assert(sizeof(wattHours) == sizeof(raw), "float is 32 bits");
+        memcpy(&wattHours, &raw, sizeof(wattHours));
+        kwh = (double)wattHours / 1000.0;
+        return isfinite(kwh) && kwh >= 0.0 && kwh <= MAX_PLAUSIBLE_KWH;
+    }
+
     bool readValue(const Register& reg, float& out, InverterData& d) {
         uint16_t words[2] = {0, 0};
         ModbusStatus status = _client.read(reg.function, reg.address, reg.count, words);
@@ -96,6 +171,7 @@ private:
     }
 
     ModbusTcpClient _client;                            // stays connected between polls
+    const uint8_t   _gridSource;                        // GoodweGridSource
 };
 
 }  // namespace

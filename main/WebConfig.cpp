@@ -69,6 +69,7 @@ esp_err_t handleGetSettings(httpd_req_t* req) {
     cJSON_AddStringToObject(doc, "inverterIp", s.inverterIp);
     cJSON_AddNumberToObject(doc, "inverterPort", s.inverterPort);
     cJSON_AddNumberToObject(doc, "modbusUnitId", s.modbusUnitId);
+    cJSON_AddNumberToObject(doc, "goodweGrid", s.goodweGrid);
     cJSON_AddNumberToObject(doc, "pollSeconds", s.pollSeconds);
     addNumber(doc, "batteryCapacityKwh", s.batteryCapacityKwh);
     addNumber(doc, "minSocPct", s.minSocPct);
@@ -247,6 +248,8 @@ const char* applyInverter(const cJSON* in, Settings& s) {
     if (!readInt(in, "inverterPort", 1, 65535, s.inverterPort)) return "Port must be 1 to 65535";
     if (!readInt(in, "modbusUnitId", 1, 247, s.modbusUnitId)) return "Unit ID must be 1 to 247";
     if (!readInt(in, "pollSeconds", 1, 60, s.pollSeconds)) return "Poll interval must be 1 to 60 seconds";
+    if (!readInt(in, "goodweGrid", GOODWE_GRID_METER, GOODWE_GRID_INVERTER, s.goodweGrid))
+        return "Unknown GoodWe grid totals choice";
     return nullptr;
 }
 

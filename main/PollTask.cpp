@@ -25,7 +25,7 @@ static void publish(const InverterData& d) {
 static const int64_t ENERGY_INTERVAL_S = 60;
 static const char*   ENERGY_NVS = "energy";
 
-// A different inverter (type or address) must not reuse another one's baseline
+// A different inverter (type, address or choice of grid counters) must not reuse another's baseline
 static uint32_t sourceId(const Settings& s) {
     uint32_t hash = 2166136261u;                      // FNV-1a
     auto mix = [&hash](const void* data, size_t size) {
@@ -37,6 +37,7 @@ static uint32_t sourceId(const Settings& s) {
         mix(&s.inverterPort, sizeof(s.inverterPort));
         mix(&s.modbusUnitId, sizeof(s.modbusUnitId));
     }
+    if (s.inverterType == INV_GOODWE) mix(&s.goodweGrid, sizeof(s.goodweGrid));
     return hash;
 }
 

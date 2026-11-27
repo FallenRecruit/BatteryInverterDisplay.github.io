@@ -95,6 +95,7 @@ touch screen or join the setup network.
 | Minimum / maximum charge | Web page only; defaults 10% and 100% |
 | Device name | Web page only |
 | Time zone | For Energy Today's midnight; default UTC; daylight saving is handled |
+| GoodWe grid totals | Grid meter (default) or Inverter; only affects Energy Today with GoodWe |
 | Brightness | Touch screen only, 5 to 100% |
 
 Saving restarts the display. **Reset to AP setup mode** (touch screen) forgets only the WiFi network.
@@ -143,8 +144,13 @@ percentage is the live one. No moving dots.
   30216/30220). Older firmware may not have them (the note shows `Modbus error 0x02`).
   **Unverified on real hardware.** They are read with two extra requests, at least 1.1 s apart.
 - **Simulation:** its counters start at zero on every restart, so its day restarts too.
-- **Deye and GoodWe:** energy totals are not supported yet.
-- `modbus_sim.py` provides the Sigenergy counters; they start again when it restarts, and run at
+- **Deye** (three-phase hybrids): counters at 516 to 535, from community projects. Single-phase Deye
+  models use different registers and are not supported. **Unverified on real hardware.**
+- **GoodWe:** PV, house and battery counters at 35191 to 35210, from the community library. For grid
+  import and export, the **GoodWe grid totals** setting chooses **Grid meter** (default; what crosses
+  your grid connection) or **Inverter** (what crosses the inverter's AC port, so usually not the same
+  figures). Changing it starts today's totals again. **Unverified on real hardware.**
+- `modbus_sim.py` provides counters for all three makes; they start again when it restarts, and run at
   its sped-up simulated time (by default one real minute counts as one hour).
 
 ## Colours
@@ -191,6 +197,9 @@ Only plain **Modbus TCP** is supported. Register tables are at the top of each `
   supported. You need real Modbus TCP, for example an RS485-to-network gateway.
 - **GoodWe:** the native protocol (UDP 8899) is not supported. Your LAN/WiFi module must offer
   Modbus TCP.
+  - **EHA-G20 (ESA series):** the community library uses the same registers as ET for it. Enable Modbus
+    TCP in GoodWe's **SolarGo** app. Community reports say a wired LAN connection works and disagree
+    about WiFi. Solar from a separate solar inverter (a second meter) is **not** included.
 - **Sigenergy:**
   - V2.7 has no live house load register. Load is **calculated** as plant active power + grid
     power. It ignores third-party solar and Sigenergy AC EV chargers. If the result is clearly

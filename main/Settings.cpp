@@ -98,6 +98,7 @@ void settingsSanitize(Settings& s) {
     if (s.backlightPct < 5) s.backlightPct = 5;
     if (s.backlightPct > 100) s.backlightPct = 100;
     if (s.timeZone >= settingsTimeZoneCount()) s.timeZone = 0;
+    if (s.goodweGrid > GOODWE_GRID_INVERTER) s.goodweGrid = GOODWE_GRID_METER;
 }
 
 // Keys and value types match the Arduino version (floats are 4-byte blobs).
@@ -141,6 +142,7 @@ bool settingsLoad() {
     readStr(h, "name", s.deviceName, sizeof(s.deviceName));
     nvs_get_u8(h, "blPct", &s.backlightPct);
     nvs_get_u8(h, "tz", &s.timeZone);
+    nvs_get_u8(h, "gwGrid", &s.goodweGrid);
     nvs_close(h);
 
     settingsSanitize(s);
@@ -160,7 +162,8 @@ static bool writeAll(nvs_handle_t h, const Settings& s) {
         && writeFloat(h, "maxSoc", s.maxSocPct) == ESP_OK
         && nvs_set_str(h, "name", s.deviceName) == ESP_OK
         && nvs_set_u8(h, "blPct", s.backlightPct) == ESP_OK
-        && nvs_set_u8(h, "tz", s.timeZone) == ESP_OK;
+        && nvs_set_u8(h, "tz", s.timeZone) == ESP_OK
+        && nvs_set_u8(h, "gwGrid", s.goodweGrid) == ESP_OK;
 }
 
 bool settingsSave() {
