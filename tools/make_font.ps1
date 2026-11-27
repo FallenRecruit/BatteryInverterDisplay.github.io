@@ -1,0 +1,156 @@
+# make_font.ps1 - writes an LVGL 8 font (.c) from a TrueType file, using only what Windows
+# already has (System.Drawing). Plain 4 bpp, printable ASCII, no kerning.
+#
+#   .\make_font.ps1 -Ttf <Montserrat-Medium.ttf> -Size 80 -Name font_num_80 -Out ..\main\font_num_80.c
+#
+# Montserrat-Medium.ttf ships with LVGL 8 in scripts\built_in_font (SIL Open Font License).
+param(
+    [Parameter(Mandatory)] [string] $Ttf,
+    [Parameter(Mandatory)] [int]    $Size,
+    [Parameter(Mandatory)] [string] $Name,
+    [Parameter(Mandatory)] [string] $Out
+)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Drawing
+
+Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Drawing.Text;
+using System.Globalization;
+using System.Text;
+
+public static class LvFont {
+    class Glyph { public int Index, Adv, W, H, X, Y; }
+
+    public static string Build(string ttf, int size, string name) {
+        var fonts = new PrivateFontCollection();
+        fonts.AddFontFile(ttf);
+        FontFamily family = fonts.Families[0];
+        float em = family.GetEmHeight(FontStyle.Regular);
+        float baseline = size * family.GetCellAscent(FontStyle.Regular) / em;
+
+        var format = new StringFormat(StringFormat.GenericTypographic);
+        format.FormatFlags |= StringFormatFlags.MeasureTrailingSpaces;
+        var measureFont = new Font(family, 1000, FontStyle.Regular, GraphicsUnit.Pixel);
+        var measureBitmap = new Bitmap(8, 8);
+        var measure = Graphics.FromImage(measureBitmap);
+        measure.TextRenderingHint = TextRenderingHint.AntiAlias;
+
+        var bytes = new List<byte>();
+        var glyphs = new List<Glyph>();
+        int top = 0, bottom = 0;
+        int canvas = size * 3, origin = size;
+
+        for (int code = 0x20; code <= 0x7E; code++) {
+            string text = ((char)code).ToString();
+            var g = new Glyph { Index = bytes.Count };
+            float advance = measure.MeasureString(text, measureFont, new PointF(0, 0), format).Width;
+            g.Adv = (int)Math.Round(advance * size / 1000f * 16f);
+
+            using (var bitmap = new Bitmap(canvas, canvas, PixelFormat.Format32bppArgb))
+            using (var draw = Graphics.FromImage(bitmap))
+            using (var path = new GraphicsPath()) {
+                draw.Clear(Color.Black);
+                draw.SmoothingMode = SmoothingMode.AntiAlias;
+                draw.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                // put the baseline on a whole pixel so every glyph sits on the same line
+                int baseRow = origin + (int)Math.Round(baseline);
+                path.AddString(text, family, (int)FontStyle.Regular, size,
+                               new PointF(origin, baseRow - baseline), format);
+                draw.FillPath(Brushes.White, path);
+
+                var level = new int[canvas, canvas];
+                int x0 = canvas, y0 = canvas, x1 = -1, y1 = -1;
+                for (int y = 0; y < canvas; y++) {
+                    for (int x = 0; x < canvas; x++) {
+                        int v = (bitmap.GetPixel(x, y).R * 15 + 127) / 255;
+                        level[x, y] = v;
+                        if (v == 0) continue;
+                        if (x < x0) x0 = x;
+                        if (x > x1) x1 = x;
+                        if (y < y0) y0 = y;
+                        if (y > y1) y1 = y;
+                    }
+                }
+                if (x1 >= 0) {
+                    g.W = x1 - x0 + 1;
+                    g.H = y1 - y0 + 1;
+                    g.X = x0 - origin;
+                    g.Y = baseRow - (y1 + 1);          // bottom of the box above the baseline
+                    // LVGL packs the pixels of one glyph with no padding between rows
+                    int pending = -1;
+                    for (int y = y0; y <= y1; y++) {
+                        for (int x = x0; x <= x1; x++) {
+                            if (pending < 0) pending = level[x, y];
+                            else { bytes.Add((byte)((pending << 4) | level[x, y])); pending = -1; }
+                        }
+                    }
+                    if (pending >= 0) bytes.Add((byte)(pending << 4));
+                    top = Math.Max(top, g.Y + g.H);
+                    bottom = Math.Max(bottom, -g.Y);
+                }
+            }
+            if (g.W > 255 || g.H > 255 || g.Adv > 4095 || g.X < -128 || g.X > 127 || g.Y < -128 || g.Y > 127)
+                throw new InvalidOperationException("Glyph does not fit LVGL's small format: " + code);
+            glyphs.Add(g);
+        }
+        if (bytes.Count >= (1 << 20)) throw new InvalidOperationException("Font is larger than 1 MB");
+
+        var c = new StringBuilder();
+        c.AppendLine("// " + name + ".c - Montserrat Medium " + size + " px (SIL Open Font License), 4 bpp, ASCII 0x20-0x7E.");
+        c.AppendLine("// Generated by tools/make_font.ps1. Do not edit by hand.");
+        c.AppendLine("#include \"lvgl.h\"");
+        c.AppendLine();
+        c.AppendLine("static LV_ATTRIBUTE_LARGE_CONST const uint8_t glyph_bitmap[] = {");
+        for (int i = 0; i < bytes.Count; i++) {
+            c.Append("0x" + bytes[i].ToString("x2", CultureInfo.InvariantCulture) + ",");
+            if (i % 16 == 15) c.AppendLine();
+        }
+        c.AppendLine();
+        c.AppendLine("};");
+        c.AppendLine();
+        c.AppendLine("static const lv_font_fmt_txt_glyph_dsc_t glyph_dsc[] = {");
+        c.AppendLine("    {.bitmap_index = 0, .adv_w = 0, .box_w = 0, .box_h = 0, .ofs_x = 0, .ofs_y = 0},");
+        foreach (var g in glyphs)
+            c.AppendLine("    {.bitmap_index = " + g.Index + ", .adv_w = " + g.Adv + ", .box_w = " + g.W +
+                         ", .box_h = " + g.H + ", .ofs_x = " + g.X + ", .ofs_y = " + g.Y + "},");
+        c.AppendLine("};");
+        c.AppendLine();
+        c.AppendLine("static const lv_font_fmt_txt_cmap_t cmaps[] = {");
+        c.AppendLine("    {.range_start = 32, .range_length = " + glyphs.Count + ", .glyph_id_start = 1,");
+        c.AppendLine("     .unicode_list = NULL, .glyph_id_ofs_list = NULL, .list_length = 0,");
+        c.AppendLine("     .type = LV_FONT_FMT_TXT_CMAP_FORMAT0_TINY}");
+        c.AppendLine("};");
+        c.AppendLine();
+        c.AppendLine("static lv_font_fmt_txt_glyph_cache_t cache;");
+        c.AppendLine("static const lv_font_fmt_txt_dsc_t font_dsc = {");
+        c.AppendLine("    .glyph_bitmap = glyph_bitmap, .glyph_dsc = glyph_dsc, .cmaps = cmaps,");
+        c.AppendLine("    .kern_dsc = NULL, .kern_scale = 0, .cmap_num = 1, .bpp = 4, .kern_classes = 0,");
+        c.AppendLine("    .bitmap_format = 0, .cache = &cache");
+        c.AppendLine("};");
+        c.AppendLine();
+        c.AppendLine("const lv_font_t " + name + " = {");
+        c.AppendLine("    .get_glyph_dsc = lv_font_get_glyph_dsc_fmt_txt,");
+        c.AppendLine("    .get_glyph_bitmap = lv_font_get_bitmap_fmt_txt,");
+        c.AppendLine("    .line_height = " + (top + bottom) + ",");
+        c.AppendLine("    .base_line = " + bottom + ",");
+        c.AppendLine("    .subpx = LV_FONT_SUBPX_NONE,");
+        c.AppendLine("    .underline_position = " + (-Math.Max(1, size / 12)) + ",");
+        c.AppendLine("    .underline_thickness = " + Math.Max(1, size / 20) + ",");
+        c.AppendLine("    .dsc = &font_dsc");
+        c.AppendLine("};");
+        measure.Dispose();
+        measureBitmap.Dispose();
+        return c.ToString();
+    }
+}
+'@
+
+$text = [LvFont]::Build((Resolve-Path $Ttf).Path, $Size, $Name)
+$target = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out)
+[IO.File]::WriteAllText($target, $text, (New-Object Text.UTF8Encoding $false))
+"{0}: {1:N0} bytes of C source" -f $Out, (Get-Item $target).Length

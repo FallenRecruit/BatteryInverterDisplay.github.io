@@ -138,9 +138,10 @@ static void pollTaskFunc(void* param) {
         if (ok) {
             local.valid = true;
             local.lastOkMillis = inverterMillis();
-            float smoothed = battAvg.add(local.batteryKw);
+            local.batteryAvgKw = battAvg.add(local.batteryKw);
             local.hoursToFullOrEmpty = computeTimeRemaining(
-                local.socPct, smoothed, cfg.batteryCapacityKwh, cfg.minSocPct, cfg.maxSocPct);
+                local.socPct, local.batteryAvgKw, cfg.batteryCapacityKwh,
+                cfg.minSocPct, cfg.maxSocPct);
         }
         publish(local);                         // on failure: last good values + new status text
         updateEnergy(energy, *drv, source, ok);

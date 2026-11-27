@@ -55,11 +55,12 @@ idf.py -B C:\Users\Fallen\idf-build\inverter -p COM9 flash monitor
 ## First setup
 
 1. With no saved network, or if it cannot connect within 20 seconds, the display starts the
-   WiFi network **InverterDisplay-Setup** (password `inverter123`). The status line turns yellow.
+   WiFi network **InverterDisplay-Setup** (password `inverter123`). A yellow line at the bottom shows this.
 2. Join it. The setup page should open by itself; otherwise open `http://192.168.4.1`.
 3. Enter the passcode (**1111**) and tap **Unlock**. Enter your **2.4 GHz** network and
    password, choose the inverter, then **Save and Reboot**.
-4. The status line then shows the display's IP address. Open it in a browser to change settings.
+4. The display's IP address is at the bottom of the touch settings screen. Open it in a browser to
+   change settings.
 
 A DHCP reservation in your router stops that address changing. You can also do all of this on
 the screen: tap the gear and enter the passcode.
@@ -101,31 +102,38 @@ Saving restarts the display. **Reset to AP setup mode** (touch screen) forgets o
 ## Screens
 
 Three screens in a row: **dashboard**, **Power Flow**, **Energy Today**. Swipe left for the next
-one and right to go back. The gear and the status line are on all of them. The display always
-starts on the dashboard.
+one and right to go back. The display always starts on the dashboard.
 
-On **Power Flow**, circles show the readings for solar, grid, home and battery. Grid and battery
-show one value whose arrow and colour change: grid right/red = import, left/green = export;
-battery down/green = charging, up/orange = discharging. When idle (0.05 kW or less) it is grey
-with no arrow. Their circle outlines follow the same colour. Moving dots show where power is going (faster means more).
-The dots and the coloured ring around **Home** are an **estimate** from the four readings,
-assuming solar feeds the house first, then the battery, then the grid. The dots stop and the
+Each has a **header bar**: the inverter type, three page dots, a live indicator (**Live**, **Stale**,
+**Connecting...**, **WiFi offline** or **Setup mode**) and the gear. A **line at the bottom** with the
+WiFi name, inverter status and IP address appears **only when there is a problem**.
+
+The **dashboard** has six tiles: Solar, Grid and House Load; then battery charge (with a level bar),
+Battery Power, and Time to Full or Empty (`Full`, `Empty` or `Idle` when there is no time to show).
+
+On **Power Flow**, cards for Solar, Grid, House and Battery are joined to a central **Inverter**
+circle. Dots move along a line in the direction of the power; a line is plain grey when idle (0.05 kW
+or less). The battery card also shows its charge and the time to full or empty. The dots stop and the
 values fade when the data is old.
 
 ### Energy Today
 
-A 24-hour **clock** in your time zone is at the top right, left of the gear (`--:--` until the
+A 24-hour **clock** in your time zone is in the header, left of the live indicator (`--:--` until the
 internet time arrives).
 
+It is laid out like Power Flow: cards for Solar, Grid, House and Battery around a **Today** circle.
+A line takes colour once energy has passed through it today.
+
 Today's kWh, from the **inverter's own all-time counters**: today = latest value minus the value
-at the start of the day. Solar and home have one value each. Grid shows export (left arrow) and
-import (right arrow); battery shows charged (down) and discharged (up). The coloured ring around
-**Home** is an **estimate** of its sources. The battery percentage is the live one. No moving dots.
+at the start of the day. Solar and House have one value each. Grid shows **Import** (red) and
+**Export** (green); Battery shows **Charged** and **Discharged**. The bar on the **House** card is an
+**estimate** of where its energy came from: yellow solar, blue battery, red grid. The battery
+percentage is the live one. No moving dots.
 
 - **Set your time zone** (web page, or the touch settings). It is **UTC** until you do. The time
   comes from `pool.ntp.org`, so the display needs internet access.
 - Readings are taken once a minute. Old readings (over 5 minutes) fade with a message.
-- The top-left note says `Today, from midnight`, or `Since HH:MM today` when the display did not
+- The note under the **Energy Today** title says `Today, from midnight`, or `Since HH:MM today` when the display did not
   see the start of the day (first use, switched off over midnight, inverter or type changed, or
   counters that went backwards). While it stays on past midnight it counts from midnight, to
   within about a minute.
@@ -141,16 +149,18 @@ import (right arrow); battery shows charged (down) and discharged (up). The colo
 
 ## Colours
 
-All screens share one palette (`main/Theme.h`): solar **yellow**; grid import **red**, export
-**green**; battery charging **green**, discharging **orange**; house load **white**; idle grey.
+All screens share one palette (`main/Theme.h`), taken from the first version of this display:
+solar **yellow**; house load **purple**; grid import **red**, export **green**; battery power and
+time **blue** (Empty is red); battery level **green**, **orange** below 35%, **red** below 15%.
 
 ## Reading the screen
 
-- **Grid:** positive and red = importing; negative and green = exporting.
-- **Battery power:** positive and green = charging; negative and orange = discharging.
+- **Grid:** the title and colour show the direction: `Grid Import` (red) or `Grid Export` (green).
+  The number has no minus sign.
+- **Battery power:** the title shows `Battery Charging` or `Battery Discharging`.
 - **Time to full / empty:** from battery capacity, charge limits and a 5-reading average of
   battery power. Shows `Idle` when the battery is neither charging nor discharging.
-- **Faded values and a red `NO NEW DATA for N s`:** no successful reading for 30 seconds (or
+- **Faded values, `Stale` and a red `NO NEW DATA for N s`:** no successful reading for 30 seconds (or
   for two poll intervals plus 10 seconds, if that is longer). The last good values stay visible.
 - **Memory:** shown at the bottom right of the **settings screen** (gear, then passcode): free memory
   in KB (`min` = lowest since start, `block` = largest free piece). The keyboard covers it while open.
@@ -257,8 +267,12 @@ is 401, or 429 while locked.
 | `main/ModbusTcp.*` | Modbus TCP client |
 | `main/NetManager.*`, `CaptiveDns.*` | WiFi, setup mode, captive portal |
 | `main/WebConfig.*`, `web_page.html` | Web page and API |
-| `main/UI.*`, `SettingsUI.*` | Dashboard, swiping and touch settings |
-| `main/FlowDiagram.*`, `PowerFlowUI.*`, `EnergyUI.*` | The shared diagram and its two screens |
+| `main/UI.*`, `HeaderBar.*`, `SettingsUI.*` | Swiping, header bar, problem line, touch settings |
+| `main/DashboardUI.*` | Dashboard tiles |
+| `main/PowerFlowUI.*` | Power Flow screen |
+| `main/EnergyUI.*` | Energy Today screen |
+| `main/Cards.*` | Cards, centre circle and lines shared by the screens |
+| `main/font_num_*.c`, `tools/make_font.ps1` | Large number fonts (Montserrat, SIL Open Font License) and their generator |
 | `main/EnergyDay.*`, `Clock.*` | Today's totals from counters; internet time |
 | `components/waveshare` | Waveshare drivers. Edited only: LVGL task stack 12 KB (`lvgl_port.h`). `arduino_shim/Arduino.h` is a three-function stand-in for one driver |
 | `components/lvgl`, `components/lv_conf.h` | LVGL 8.4.0 and its settings (heap in PSRAM) |

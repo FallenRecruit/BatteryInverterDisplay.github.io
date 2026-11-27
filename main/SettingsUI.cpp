@@ -51,6 +51,7 @@ lv_obj_t* s_brightness;
 lv_obj_t* s_brightnessLabel;
 lv_obj_t* s_message;
 lv_obj_t* s_memLabel;
+lv_obj_t* s_addressLabel;
 lv_obj_t* s_keyboard;
 
 NetNetwork s_networks[NET_SCAN_MAX];
@@ -282,12 +283,22 @@ void refreshMemory() {
     if (strcmp(buf, lv_label_get_text(s_memLabel)) != 0) lv_label_set_text(s_memLabel, buf);
 }
 
+// Where to find the web page; the main screens only show it when something is wrong
+void refreshAddress() {
+    NetInfo net;
+    netGetInfo(net);
+    char buf[48];
+    snprintf(buf, sizeof(buf), "This display's IP address: %s", net.ip);
+    if (strcmp(buf, lv_label_get_text(s_addressLabel)) != 0) lv_label_set_text(s_addressLabel, buf);
+}
+
 // Runs in the LVGL task
 void onTick(lv_timer_t*) {
     static uint8_t ticks = 0;
     if (++ticks >= TICKS_PER_MEMORY_UPDATE) {
         ticks = 0;
         refreshMemory();
+        refreshAddress();
     }
     if (s_scanning) {
         // netScan() does not wait for the scan to finish
@@ -431,6 +442,9 @@ void createLowerArea(const Settings& s) {
     lv_slider_set_value(s_brightness, s.backlightPct, LV_ANIM_OFF);
     lv_obj_add_event_cb(s_brightness, onBrightness, LV_EVENT_VALUE_CHANGED, NULL);
     showBrightnessValue();
+
+    s_addressLabel = createLabel("", &lv_font_montserrat_20, COL_MUTED, 16, 448);
+    refreshAddress();
 
     lv_obj_t* reset = createButton("Reset to AP setup mode", 16, 490, 320, onReset);
     lv_obj_set_style_bg_color(reset, lv_color_hex(COL_RED), 0);

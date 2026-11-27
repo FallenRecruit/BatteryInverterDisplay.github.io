@@ -1,6 +1,6 @@
 idf_component_register(
     SRCS main.cpp Board.cpp UI.cpp SettingsUI.cpp NetManager.cpp CaptiveDns.cpp WebConfig.cpp ModbusTcp.cpp Passcode.cpp PasscodeUI.cpp PowerFlowUI.cpp
-         FlowDiagram.cpp EnergyUI.cpp EnergyDay.cpp Clock.cpp Theme.cpp
+         Cards.cpp HeaderBar.cpp DashboardUI.cpp font_num_80.c font_num_64.c EnergyUI.cpp EnergyDay.cpp Clock.cpp Theme.cpp
          Settings.cpp Inverter.cpp InvSim.cpp InvDeye.cpp InvGoodWe.cpp InvSigenergy.cpp
          PollTask.cpp
     INCLUDE_DIRS .

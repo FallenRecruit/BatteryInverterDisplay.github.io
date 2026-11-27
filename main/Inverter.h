@@ -22,6 +22,7 @@ struct InverterData {
     float    loadKw;
     float    socPct;
     float    hoursToFullOrEmpty;   // < 0 means idle / unknown
+    float    batteryAvgKw;         // the smoothed batteryKw the time is based on
     bool     valid;                // false until the first successful poll
     uint32_t lastOkMillis;
     char     status[32];           // "OK", "Connecting", "Modbus error 0x0B", ...
@@ -71,6 +72,12 @@ float computeTimeRemaining(float socPct, float batteryKw, float capacityKwh,
 
 // "2h 15m", "45m", or "Idle" when hours < 0.
 void formatTimeRemaining(char* buf, size_t bufLen, float hours);
+
+enum BatteryState : uint8_t { BATTERY_IDLE, BATTERY_CHARGING, BATTERY_DISCHARGING,
+                              BATTERY_FULL, BATTERY_EMPTY };
+
+// Agrees with hoursToFullOrEmpty: both come from the smoothed battery power
+BatteryState batteryState(const InverterData& d);
 
 // 5-sample moving average (used to smooth batteryKw before computing time remaining).
 class MovingAverage {

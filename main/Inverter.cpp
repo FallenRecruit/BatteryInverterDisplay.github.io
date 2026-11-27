@@ -40,6 +40,13 @@ float computeTimeRemaining(float socPct, float batteryKw, float capacityKwh,
     return hours < 0.0f ? 0.0f : hours;
 }
 
+BatteryState batteryState(const InverterData& d) {
+    if (d.hoursToFullOrEmpty < 0.0f) return BATTERY_IDLE;
+    bool atLimit = d.hoursToFullOrEmpty == 0.0f;          // computeTimeRemaining() clamps to 0
+    if (d.batteryAvgKw > 0.0f) return atLimit ? BATTERY_FULL : BATTERY_CHARGING;
+    return atLimit ? BATTERY_EMPTY : BATTERY_DISCHARGING;
+}
+
 void formatTimeRemaining(char* buf, size_t bufLen, float hours) {
     if (hours < 0.0f) {
         snprintf(buf, bufLen, "Idle");
