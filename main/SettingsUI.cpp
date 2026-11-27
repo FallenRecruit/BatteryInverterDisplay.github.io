@@ -346,8 +346,13 @@ void refreshMemory() {
 void refreshAddress() {
     NetInfo net;
     netGetInfo(net);
-    char buf[48];
-    snprintf(buf, sizeof(buf), "This display's IP address: %s", net.ip);
+    char buf[128];
+    if (net.mode == NET_AP) {       // over RS485 this is the only place these are shown
+        snprintf(buf, sizeof(buf), "Setup WiFi: %s (password %s), open http://%s",
+                 net.ssid, NET_AP_PASSWORD, net.ip);
+    } else {
+        snprintf(buf, sizeof(buf), "This display's IP address: %s", net.ip);
+    }
     if (strcmp(buf, lv_label_get_text(s_addressLabel)) != 0) lv_label_set_text(s_addressLabel, buf);
 }
 

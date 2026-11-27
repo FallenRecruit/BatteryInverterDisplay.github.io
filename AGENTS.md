@@ -31,6 +31,8 @@ Waveshare ESP32-S3-Touch-LCD-7B (1024x600). Everything is configured on the devi
 - RS485 (user approved 2026-11-27): SP3485 on UART1, TX = GPIO16, RX = GPIO15 (Waveshare ESP-IDF example
   05-RS485). The board switches send/receive by itself: no direction pin. Verified over real wiring to a
   USB-RS485 adapter at 9600 8N1 and 115200 8E1; no echo of our own bytes was seen with nothing attached.
+  With RS485 selected the swipe screens ignore WiFi state in the header and bottom line (user request
+  2026-11-27); the settings screen shows the setup network details in AP mode.
 - The Waveshare driver owns the I2C bus on GPIO8/9. Do NOT call Wire.begin() and do not create another I2C bus.
 
 ## Toolchain

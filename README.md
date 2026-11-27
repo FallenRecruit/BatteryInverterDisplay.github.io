@@ -113,6 +113,8 @@ one and right to go back. The display always starts on the dashboard.
 Each has a **header bar**: the inverter type, three page dots, a live indicator (**Live**, **Stale**,
 **Connecting...**, **WiFi offline** or **Setup mode**) and the gear. A **line at the bottom** with the
 WiFi name, inverter status and IP address appears **only when there is a problem**.
+With **RS485** selected, missing WiFi (including setup mode) is **not** treated as a problem: the
+header and bottom line report only on the inverter readings.
 
 The **dashboard** has six tiles: Solar, Grid and House Load; then battery charge (with a level bar),
 Battery Power, and Time to Full or Empty (`Full`, `Empty` or `Idle` when there is no time to show).
@@ -199,8 +201,9 @@ tables are at the top of each `main/Inv*.cpp`.
 
 The display's RS485 port (GPIO16 send, GPIO15 receive) switches direction by itself. Choose
 **RS485** as the connection, then set speed, parity and unit ID to match the inverter. The IP
-address and port are ignored. The inverter readings then do not need WiFi, but the web page, the
-clock and Energy Today still do.
+address and port are ignored. The inverter readings then do not need WiFi, and the main screens give
+no WiFi warnings. The web page, the clock and Energy Today still need it. In setup mode, the setup
+network's name, password and address are at the bottom of the **touch settings screen**.
 
 - **Wiring:** A to A and B to B, plus ground if both ends have it. Labels differ between makers; if
   nothing is received, swap A and B.

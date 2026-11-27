@@ -30,6 +30,7 @@ lv_obj_t* s_statusLabels[PAGE_COUNT];          // the same text on every screen
 
 uint32_t s_staleAfterMs = STALE_MIN_MS;
 uint32_t s_lastDataMs = 0;                     // last good poll; until the first one, when we started
+bool     s_wifiNeeded = true;                  // false when the inverter is read over RS485
 
 void onGearClicked(lv_event_t*) {
     passcodeUiOpen(settingsUiOpen);
@@ -58,19 +59,24 @@ uint32_t staleSeconds(const InverterData& d) {
 
 // ---- Header state and problem line ----------------------------------------
 
+// Over RS485 the readings do not use WiFi, so missing WiFi is not reported here.
+// (The settings screen still shows the setup network and the IP address.)
 void refreshHeaders(const InverterData& d, const NetInfo& net, uint32_t stale) {
     const char* state = "Live";
     uint32_t color = THEME_OK;
-    if (net.mode == NET_AP)              { state = "Setup mode";    color = THEME_WARN; }
-    else if (net.mode == NET_CONNECTING) { state = "Connecting..."; color = THEME_WARN; }
-    else if (!net.connected)             { state = "WiFi offline";  color = THEME_ERROR; }
-    else if (stale > 0)                  { state = "Stale";         color = THEME_WARN; }
-    else if (!d.valid)                   { state = "Connecting..."; color = THEME_WARN; }
+    if (s_wifiNeeded && net.mode == NET_AP)              { state = "Setup mode";    color = THEME_WARN; }
+    else if (s_wifiNeeded && net.mode == NET_CONNECTING) { state = "Connecting..."; color = THEME_WARN; }
+    else if (s_wifiNeeded && !net.connected)             { state = "WiFi offline";  color = THEME_ERROR; }
+    else if (stale > 0)                                  { state = "Stale";         color = THEME_WARN; }
+    else if (!d.valid)                                   { state = "Connecting..."; color = THEME_WARN; }
     for (HeaderBar& header : s_headers) headerBarSetState(header, state, color);
 }
 
 void formatStatus(char* buf, size_t size, const InverterData& d, const NetInfo& net) {
-    if (net.mode == NET_AP) {
+    if (!s_wifiNeeded) {
+        snprintf(buf, size, "RS485    |    Inverter: %s%s%s", d.status,
+                 net.connected ? "    |    IP: " : "", net.connected ? net.ip : "");
+    } else if (net.mode == NET_AP) {
         snprintf(buf, size,
                  "Setup mode: join WiFi \"%s\" (password %s), open http://%s   |   Inverter: %s",
                  net.ssid, NET_AP_PASSWORD, net.ip, d.status);
@@ -86,7 +92,8 @@ void formatStatus(char* buf, size_t size, const InverterData& d, const NetInfo& 
 // The bottom line only appears when something needs attention
 void refreshStatus(const InverterData& d, const NetInfo& net, uint32_t stale) {
     bool inverterOk = strncmp(d.status, "OK", 2) == 0;
-    bool problem = net.mode == NET_AP || !net.connected || stale > 0 || !inverterOk;
+    bool wifiProblem = s_wifiNeeded && (net.mode == NET_AP || !net.connected);
+    bool problem = wifiProblem || stale > 0 || !inverterOk;
 
     char buf[224] = "";
     if (problem) {
@@ -96,7 +103,8 @@ void refreshStatus(const InverterData& d, const NetInfo& net, uint32_t stale) {
         }
         formatStatus(buf + used, sizeof(buf) - used, d, net);
     }
-    uint32_t color = stale > 0 ? THEME_ERROR : net.mode == NET_AP ? THEME_SOLAR : THEME_MUTED;
+    bool setupHelp = s_wifiNeeded && net.mode == NET_AP;
+    uint32_t color = stale > 0 ? THEME_ERROR : setupHelp ? THEME_SOLAR : THEME_MUTED;
     for (lv_obj_t* label : s_statusLabels) {
         uiSetText(label, buf);
         uiSetTextColor(label, color);
@@ -169,6 +177,7 @@ void uiInit() {
     uint32_t twoPolls = (uint32_t)g_settings.pollSeconds * 2000U + STALE_MARGIN_MS;
     s_staleAfterMs = twoPolls > STALE_MIN_MS ? twoPolls : STALE_MIN_MS;
     s_lastDataMs = inverterMillis();
+    s_wifiNeeded = g_settings.modbusLink != MODBUS_LINK_RS485;
 
     refreshTimerCb(NULL);
     lv_timer_create(refreshTimerCb, UI_REFRESH_MS, NULL);   // period is in milliseconds
