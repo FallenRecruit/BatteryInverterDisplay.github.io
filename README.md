@@ -95,6 +95,8 @@ touch screen or join the setup network.
 | Minimum / maximum charge | Web page only; defaults 10% and 100% |
 | Device name | Web page only |
 | Time zone | For Energy Today's midnight; default UTC; daylight saving is handled |
+| Deye type | Three-phase (default) or Single-phase; they use different registers |
+| Deye grid reading | Single-phase only: register 169 (default) or 172, the CT clamp |
 | GoodWe grid totals | Grid meter (default) or Inverter; only affects Energy Today with GoodWe |
 | Brightness | Touch screen only, 5 to 100% |
 
@@ -144,8 +146,8 @@ percentage is the live one. No moving dots.
   30216/30220). Older firmware may not have them (the note shows `Modbus error 0x02`).
   **Unverified on real hardware.** They are read with two extra requests, at least 1.1 s apart.
 - **Simulation:** its counters start at zero on every restart, so its day restarts too.
-- **Deye** (three-phase hybrids): counters at 516 to 535, from community projects. Single-phase Deye
-  models use different registers and are not supported. **Unverified on real hardware.**
+- **Deye:** counters at 516 to 535 (three-phase) or 72 to 97 (single-phase), from community projects.
+  Set **Deye type** to match your inverter. **Unverified on real hardware.**
 - **GoodWe:** PV, house and battery counters at 35191 to 35210, from the community library. For grid
   import and export, the **GoodWe grid totals** setting chooses **Grid meter** (default; what crosses
   your grid connection) or **Inverter** (what crosses the inverter's AC port, so usually not the same
@@ -189,12 +191,19 @@ Only plain **Modbus TCP** is supported. Register tables are at the top of each `
 
 | Type | Unit ID | Function | Source of the register map | Not verified / limits |
 |---|---|---|---|---|
-| Deye hybrid | 1 | 3 | Project notes written from memory | Every address and sign |
+| Deye hybrid, three-phase | 1 | 3 | Live values: project notes written from memory | Every address and sign |
+| Deye hybrid, single-phase | 1 | 3 | Community projects (see below) | Every address and sign |
 | GoodWe ET | 247 | 3 | Project notes; solar and load layout from the community library [marcelblijleven/goodwe](https://github.com/marcelblijleven/goodwe) | Every address; battery and meter directions |
 | Sigenergy | 247 | 4 | [Sigenergy Modbus Protocol V2.7](https://www.sigenergy.com/uploads/us_download/1755488219226583.pdf) | Everything on real hardware; see below |
 
 - **Deye:** the usual WiFi logger stick (port 8899) speaks Solarman V5, which is **not**
   supported. You need real Modbus TCP, for example an RS485-to-network gateway.
+  - **Single-phase** registers come from community projects (StephanJoubert/home_assistant_solarman,
+    davidrapan/ha-solarman, kellerza/sunsynk). None says which sign is charging or importing; the
+    display assumes the same as three-phase. Check both directions on your inverter.
+  - If grid power does not match Deye's app, try the other **Deye grid reading**. House load
+    (register 178) may not include every circuit, depending on wiring.
+  - Not supported: large single-phase models that scale the grid readings by 10, and solar inputs 3 and 4.
 - **GoodWe:** the native protocol (UDP 8899) is not supported. Your LAN/WiFi module must offer
   Modbus TCP.
   - **EHA-G20 (ESA series):** the community library uses the same registers as ET for it. Enable Modbus
@@ -231,7 +240,9 @@ python modbus_sim.py --port 1502 --preset charging
 Set the display's inverter IP to the PC's address, port 1502, and the unit ID above. Windows may
 ask to allow Python through the firewall. Type `help` for commands, for example `preset
 discharging`, `mode timeout`, `mode ok`, or `auto` for changing values (expect small differences
-then, because readings are not taken at the same instant).
+then, because readings are not taken at the same instant). One run serves every make, including
+single-phase Deye; there, the simulator's CT clamp reads 0.25 kW more than its grid power, so you
+can see which one is selected.
 
 A passing simulator test does **not** verify a register map: lines for GoodWe load and the
 Sigenergy grid sensor status were added to match the drivers. `--strict` breaks the Sigenergy

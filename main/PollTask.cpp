@@ -38,6 +38,10 @@ static uint32_t sourceId(const Settings& s) {
         mix(&s.modbusUnitId, sizeof(s.modbusUnitId));
     }
     if (s.inverterType == INV_GOODWE) mix(&s.goodweGrid, sizeof(s.goodweGrid));
+    // three-phase keeps its earlier identity, so today's starting values survive the update
+    if (s.inverterType == INV_DEYE && s.deyePhase == DEYE_SINGLE_PHASE) {
+        mix(&s.deyePhase, sizeof(s.deyePhase));
+    }
     return hash;
 }
 

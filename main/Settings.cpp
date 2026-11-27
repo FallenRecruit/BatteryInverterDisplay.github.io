@@ -99,6 +99,8 @@ void settingsSanitize(Settings& s) {
     if (s.backlightPct > 100) s.backlightPct = 100;
     if (s.timeZone >= settingsTimeZoneCount()) s.timeZone = 0;
     if (s.goodweGrid > GOODWE_GRID_INVERTER) s.goodweGrid = GOODWE_GRID_METER;
+    if (s.deyePhase > DEYE_SINGLE_PHASE) s.deyePhase = DEYE_THREE_PHASE;
+    if (s.deyeGrid > DEYE_GRID_CT) s.deyeGrid = DEYE_GRID_POWER;
 }
 
 // Keys and value types match the Arduino version (floats are 4-byte blobs).
@@ -143,6 +145,8 @@ bool settingsLoad() {
     nvs_get_u8(h, "blPct", &s.backlightPct);
     nvs_get_u8(h, "tz", &s.timeZone);
     nvs_get_u8(h, "gwGrid", &s.goodweGrid);
+    nvs_get_u8(h, "dyPhase", &s.deyePhase);
+    nvs_get_u8(h, "dyGrid", &s.deyeGrid);
     nvs_close(h);
 
     settingsSanitize(s);
@@ -163,7 +167,9 @@ static bool writeAll(nvs_handle_t h, const Settings& s) {
         && nvs_set_str(h, "name", s.deviceName) == ESP_OK
         && nvs_set_u8(h, "blPct", s.backlightPct) == ESP_OK
         && nvs_set_u8(h, "tz", s.timeZone) == ESP_OK
-        && nvs_set_u8(h, "gwGrid", s.goodweGrid) == ESP_OK;
+        && nvs_set_u8(h, "gwGrid", s.goodweGrid) == ESP_OK
+        && nvs_set_u8(h, "dyPhase", s.deyePhase) == ESP_OK
+        && nvs_set_u8(h, "dyGrid", s.deyeGrid) == ESP_OK;
 }
 
 bool settingsSave() {

@@ -5,6 +5,7 @@
 #include "Settings.h"
 #include "Theme.h"
 
+#include <initializer_list>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,6 +28,7 @@ const uint32_t COL_RED   = THEME_DANGER;
 const lv_coord_t COLUMN_X[3] = {16, 357, 698};
 const lv_coord_t COLUMN_W = 310;
 const lv_coord_t ROW_Y[4] = {108, 164, 220, 276};
+const lv_coord_t EXTRA_ROW_Y = 332;                    // under the keyboard while it is open
 const lv_coord_t KEYBOARD_H = 270;                     // top edge ends up at y = 330
 const uint32_t   TICK_MS = 500;
 const uint8_t    TICKS_PER_MEMORY_UPDATE = 4;            // every 2 s
@@ -48,6 +50,11 @@ lv_obj_t* s_capacity;
 lv_obj_t* s_poll;
 lv_obj_t* s_timeZone;
 lv_obj_t* s_goodweGrid;
+lv_obj_t* s_deyePhase;
+lv_obj_t* s_deyeGrid;
+lv_obj_t* s_goodweGridLabel;                           // these captions hide with their lists
+lv_obj_t* s_deyePhaseLabel;
+lv_obj_t* s_deyeGridLabel;
 lv_obj_t* s_brightness;
 lv_obj_t* s_brightnessLabel;
 lv_obj_t* s_message;
@@ -141,6 +148,8 @@ const char* readForm(Settings& s) {
     s.backlightPct = (uint8_t)lv_slider_get_value(s_brightness);
     s.timeZone = (uint8_t)lv_dropdown_get_selected(s_timeZone);
     s.goodweGrid = (uint8_t)lv_dropdown_get_selected(s_goodweGrid);
+    s.deyePhase = (uint8_t)lv_dropdown_get_selected(s_deyePhase);
+    s.deyeGrid = (uint8_t)lv_dropdown_get_selected(s_deyeGrid);
     return nullptr;
 }
 
@@ -220,11 +229,33 @@ void onNetworkChosen(lv_event_t*) {
     lv_textarea_set_text(s_pass, "");
 }
 
+void setShown(lv_obj_t* caption, lv_obj_t* list, bool shown) {
+    for (lv_obj_t* obj : {caption, list}) {
+        if (shown) lv_obj_clear_flag(obj, LV_OBJ_FLAG_HIDDEN);
+        else       lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+// Only the options of the chosen make are shown
+void showMakeOptions() {
+    uint16_t type = lv_dropdown_get_selected(s_type);
+    bool deye = type == INV_DEYE;
+    setShown(s_goodweGridLabel, s_goodweGrid, type == INV_GOODWE);
+    setShown(s_deyePhaseLabel, s_deyePhase, deye);
+    setShown(s_deyeGridLabel, s_deyeGrid, deye && lv_dropdown_get_selected(s_deyePhase) == DEYE_SINGLE_PHASE);
+}
+
+void onDeyePhaseChosen(lv_event_t*) {
+    hideKeyboard();
+    showMakeOptions();
+}
+
 void onTypeChanged(lv_event_t*) {
     char unit[4];
     snprintf(unit, sizeof(unit), "%u",
              (unsigned)settingsDefaultUnitId((uint8_t)lv_dropdown_get_selected(s_type)));
     lv_textarea_set_text(s_unit, unit);
+    showMakeOptions();
 }
 
 void onTextBox(lv_event_t* e) {
@@ -421,12 +452,25 @@ void createTimeZoneRow(const Settings& s) {
     lv_dropdown_set_selected(s_timeZone, s.timeZone);
 }
 
-// List order matches GoodweGridSource. Only used when the inverter type is GoodWe.
-void createGoodweGridRow(const Settings& s) {
-    createLabel("GoodWe grid", &lv_font_montserrat_20, COL_MUTED, COLUMN_X[2], ROW_Y[3] + 8);
-    s_goodweGrid = createDropdown(COLUMN_X[2] + 140, ROW_Y[3], COLUMN_W - 140,
-                                  "Grid meter\nInverter", onListChosen);
-    lv_dropdown_set_selected(s_goodweGrid, s.goodweGrid);
+// A caption and list for one make's option, in the third column
+lv_obj_t* createOptionRow(lv_obj_t*& caption, const char* text, lv_coord_t y, const char* options,
+                          lv_event_cb_t callback, uint8_t selected) {
+    caption = createLabel(text, &lv_font_montserrat_20, COL_MUTED, COLUMN_X[2], y + 8);
+    lv_obj_t* list = createDropdown(COLUMN_X[2] + 140, y, COLUMN_W - 140, options, callback);
+    lv_dropdown_set_selected(list, selected);
+    return list;
+}
+
+// List orders match GoodweGridSource, DeyePhase and DeyeGridSource. GoodWe and Deye
+// share a row; only the chosen make's rows are visible.
+void createMakeOptions(const Settings& s) {
+    s_goodweGrid = createOptionRow(s_goodweGridLabel, "GoodWe grid", ROW_Y[3],
+                                   "Grid meter\nInverter", onListChosen, s.goodweGrid);
+    s_deyePhase = createOptionRow(s_deyePhaseLabel, "Deye type", ROW_Y[3],
+                                  "Three-phase\nSingle-phase", onDeyePhaseChosen, s.deyePhase);
+    s_deyeGrid = createOptionRow(s_deyeGridLabel, "Deye grid", EXTRA_ROW_Y,
+                                 "169 Grid\n172 CT clamp", onListChosen, s.deyeGrid);
+    showMakeOptions();
 }
 
 void createBatteryColumn(const Settings& s) {
@@ -437,7 +481,7 @@ void createBatteryColumn(const Settings& s) {
     snprintf(buf, sizeof(buf), "%u", (unsigned)s.pollSeconds);
     s_poll = createNumberRow(2, 1, "Poll seconds", 2, "0123456789", buf);
     createTimeZoneRow(s);
-    createGoodweGridRow(s);
+    createMakeOptions(s);
 }
 
 void createLowerArea(const Settings& s) {

@@ -222,7 +222,14 @@ minSocPct, maxSocPct, deviceName, backlightPct (only used when HAVE_BL_PWM is 1)
   Deye and GoodWe totals added 2026-11-27 (user approved), all UNVERIFIED community maps, 0.1 kWh units:
   - Deye three-phase hybrid, FC 3, U32 LOW word first: battery charge 516, discharge 518, grid import 522,
     export 524, load 527, PV 534 (StephanJoubert/home_assistant_solarman, davidrapan/ha-solarman,
-    kellerza/sunsynk). Single-phase Deye uses another map and is not supported.
+    kellerza/sunsynk).
+  - Deye SINGLE-phase (user asked 2026-11-27; Settings.deyePhase, 0 three-phase default, 1 single), FC 3,
+    UNVERIFIED, from the same projects' deye_hybrid.yaml / single_phase.py: SoC 184, battery power 190 S16,
+    grid 169 S16 (default) or 172 CT clamp (Settings.deyeGrid, user asked for the switch), load 178 S16,
+    PV1 186, PV2 187. Energy U32 low word first: charge 72, discharge 74, import 78 (low) + 80 (high; NOT
+    adjacent), export 81, load 85, PV 96. No source states the power directions: assumed + = discharging /
+    importing, as three-phase. In sunsynk a negative scale means "signed", not inverted. Not supported:
+    large models with x10 grid registers, PV3/PV4 (sources disagree about 189).
   - GoodWe, FC 3, U32 HIGH word first: PV 35191, load 35203, battery charge 35206, discharge 35209
     (marcelblijleven/goodwe). Grid, Settings.goodweGrid (user asked for the switch): 0 (default) = meter,
     IEEE floats in Wh, export 36015, import 36017; 1 = inverter AC port, export 35195, import 35200.

@@ -1,4 +1,7 @@
 // InvDeye.cpp - Deye hybrid over plain Modbus TCP (not the Solarman V5 logger protocol)
+//
+// Three-phase and single-phase models use different registers; Settings.deyePhase picks one.
+// EVERYTHING here is UNVERIFIED until checked against Deye documents or a real inverter.
 #include "Inverter.h"
 #include "ModbusTcp.h"
 #include "NetManager.h"
@@ -15,8 +18,15 @@ struct Register {
     float       scale;       // raw * scale = % or kW
 };
 
-// UNVERIFIED: from memory, not yet checked against Deye documents or a real inverter.
-const Register REGISTERS[] = {
+enum RegisterIndex { REG_SOC, REG_BATTERY, REG_GRID, REG_LOAD, REG_PV1, REG_PV2, REG_TOTAL };
+
+// All-time energy counters: U32 in two registers, kWh * 10. The two are not always neighbours.
+struct EnergyRegister { const char* name; uint16_t low; uint16_t high; EnergyIndex index; };
+
+// ---- Three-phase ------------------------------------------------------------
+
+// Power and SoC: from memory.
+const Register THREE_PHASE[] = {
     {"battery SoC",   3, 588, 1, false, 1.0f},     // VERIFY: %
     {"battery power", 3, 590, 1, true,  0.001f},   // VERIFY: W, + = discharging
     {"grid power",    3, 625, 1, true,  0.001f},   // VERIFY: W, + = importing
@@ -24,31 +34,71 @@ const Register REGISTERS[] = {
     {"PV1 power",     3, 672, 1, false, 0.001f},   // VERIFY: W
     {"PV2 power",     3, 673, 1, false, 0.001f},   // VERIFY: W
 };
-enum RegisterIndex { REG_SOC, REG_BATTERY, REG_GRID, REG_LOAD, REG_PV1, REG_PV2, REG_TOTAL };
-static_assert(sizeof(REGISTERS) / sizeof(REGISTERS[0]) == REG_TOTAL, "table and index differ");
+static_assert(sizeof(THREE_PHASE) / sizeof(THREE_PHASE[0]) == REG_TOTAL, "table and index differ");
 
-const float MAX_NEGATIVE_LOAD_NOISE_KW = 0.05f;
-
-// All-time energy counters for three-phase hybrids: U32, LOW word first, kWh * 10. UNVERIFIED:
-// from community projects, not a Deye document. Addresses agree in StephanJoubert/home_assistant_solarman,
-// davidrapan/ha-solarman and kellerza/sunsynk; the word order is how the first and last decode them.
-struct EnergyRegister { const char* name; uint16_t address; EnergyIndex index; };
-const EnergyRegister ENERGY_REGISTERS[] = {
-    {"total battery charge",    516, ENERGY_CHARGED},      // VERIFY
-    {"total battery discharge", 518, ENERGY_DISCHARGED},   // VERIFY
-    {"total grid import",       522, ENERGY_IMPORTED},     // VERIFY
-    {"total grid export",       524, ENERGY_EXPORTED},     // VERIFY
-    {"total load",              527, ENERGY_HOME},         // VERIFY
-    {"total PV",                534, ENERGY_SOLAR},        // VERIFY
+// Energy: community projects; addresses agree in StephanJoubert/home_assistant_solarman,
+// davidrapan/ha-solarman and kellerza/sunsynk; the first and last decode the low word first.
+const EnergyRegister THREE_PHASE_ENERGY[] = {
+    {"total battery charge",    516, 517, ENERGY_CHARGED},      // VERIFY
+    {"total battery discharge", 518, 519, ENERGY_DISCHARGED},   // VERIFY
+    {"total grid import",       522, 523, ENERGY_IMPORTED},     // VERIFY
+    {"total grid export",       524, 525, ENERGY_EXPORTED},     // VERIFY
+    {"total load",              527, 528, ENERGY_HOME},         // VERIFY
+    {"total PV",                534, 535, ENERGY_SOLAR},        // VERIFY
 };
-const uint8_t  ENERGY_FUNCTION = 3;
-const uint16_t ENERGY_FIRST = 516;
-const uint16_t ENERGY_COUNT_REGISTERS = 536 - ENERGY_FIRST;    // one read, up to the end of total PV
-const double   MAX_PLAUSIBLE_KWH = 1.0e8;              // rejects "no value" patterns such as all ones
+
+// ---- Single-phase -----------------------------------------------------------
+
+// The same three projects (their deye_hybrid.yaml and single_phase.py). None states which
+// sign is which: the directions are ASSUMED to match three-phase. Large models that scale
+// the grid registers by 10 are not supported, nor are PV inputs 3 and 4 (sources disagree).
+const Register SINGLE_PHASE[] = {
+    {"battery SoC",   3, 184, 1, false, 1.0f},     // VERIFY: %
+    {"battery power", 3, 190, 1, true,  0.001f},   // VERIFY: W, assumed + = discharging
+    {"grid power",    3, 169, 1, true,  0.001f},   // VERIFY: W, assumed + = importing
+    {"load power",    3, 178, 1, true,  0.001f},   // VERIFY: W, may not cover every circuit
+    {"PV1 power",     3, 186, 1, false, 0.001f},   // VERIFY: W
+    {"PV2 power",     3, 187, 1, false, 0.001f},   // VERIFY: W
+};
+static_assert(sizeof(SINGLE_PHASE) / sizeof(SINGLE_PHASE[0]) == REG_TOTAL, "table and index differ");
+
+// Used instead of 169 when the user chooses the CT clamp (two of the three projects list it)
+const Register SINGLE_PHASE_CT =
+    {"grid CT power", 3, 172, 1, true, 0.001f};    // VERIFY: W, assumed + = importing
+
+const EnergyRegister SINGLE_PHASE_ENERGY[] = {
+    {"total battery charge",    72, 73, ENERGY_CHARGED},        // VERIFY
+    {"total battery discharge", 74, 75, ENERGY_DISCHARGED},     // VERIFY
+    {"total grid import",       78, 80, ENERGY_IMPORTED},       // VERIFY: 79 is something else
+    {"total grid export",       81, 82, ENERGY_EXPORTED},       // VERIFY
+    {"total load",              85, 86, ENERGY_HOME},           // VERIFY
+    {"total PV",                96, 97, ENERGY_SOLAR},          // VERIFY
+};
+
+// ---- The two models ---------------------------------------------------------
+
+struct Model {
+    const Register       (&registers)[REG_TOTAL];
+    const EnergyRegister (&energy)[ENERGY_COUNT];
+    uint16_t             energyFirst;      // all counters are fetched in one read
+    uint16_t             energyRegisters;
+};
+
+const uint16_t ENERGY_MAX_BLOCK = 26;
+const Model MODEL_THREE_PHASE = {THREE_PHASE, THREE_PHASE_ENERGY, 516, 535 - 516 + 1};
+const Model MODEL_SINGLE_PHASE = {SINGLE_PHASE, SINGLE_PHASE_ENERGY, 72, 97 - 72 + 1};
+static_assert(535 - 516 + 1 <= ENERGY_MAX_BLOCK && 97 - 72 + 1 <= ENERGY_MAX_BLOCK, "block too small");
+
+const uint8_t ENERGY_FUNCTION = 3;
+const double  MAX_PLAUSIBLE_KWH = 1.0e8;              // rejects "no value" patterns such as all ones
+const float   MAX_NEGATIVE_LOAD_NOISE_KW = 0.05f;
 
 class DeyeDriver : public InverterDriver {
 public:
-    explicit DeyeDriver(const Settings& s) : _client(s.inverterIp, s.inverterPort, s.modbusUnitId) {}
+    explicit DeyeDriver(const Settings& s)
+        : _client(s.inverterIp, s.inverterPort, s.modbusUnitId),
+          _model(s.deyePhase == DEYE_SINGLE_PHASE ? MODEL_SINGLE_PHASE : MODEL_THREE_PHASE),
+          _useCt(s.deyePhase == DEYE_SINGLE_PHASE && s.deyeGrid == DEYE_GRID_CT) {}
     const char* name() override { return "Deye"; }
 
     // d is only changed (apart from the status) when every value was read and is plausible
@@ -62,22 +112,24 @@ public:
         }
         float value[REG_TOTAL];
         for (int i = 0; i < REG_TOTAL; i++) {
-            if (!readValue(REGISTERS[i], value[i], d)) return false;
+            const Register& reg = (i == REG_GRID && _useCt) ? SINGLE_PHASE_CT : _model.registers[i];
+            if (!readValue(reg, value[i], d)) return false;
         }
         return publish(value, d);
     }
 
     EnergyResult readEnergy(EnergyCounters& out, char* status, size_t statusSize) override {
-        uint16_t words[ENERGY_COUNT_REGISTERS];
-        ModbusStatus read = _client.read(ENERGY_FUNCTION, ENERGY_FIRST, ENERGY_COUNT_REGISTERS, words);
+        uint16_t words[ENERGY_MAX_BLOCK];
+        ModbusStatus read = _client.read(ENERGY_FUNCTION, _model.energyFirst, _model.energyRegisters, words);
         if (read != MODBUS_OK) {
             modbusStatusText(read, _client.exceptionCode(), status, statusSize);
             return ENERGY_FAILED;
         }
         EnergyCounters result = {};
-        for (const EnergyRegister& reg : ENERGY_REGISTERS) {
-            const uint16_t* w = words + (reg.address - ENERGY_FIRST);
-            double kwh = (double)((uint32_t)w[1] << 16 | w[0]) / 10.0;      // VERIFY: low word first
+        for (const EnergyRegister& reg : _model.energy) {
+            uint32_t raw = (uint32_t)words[reg.high - _model.energyFirst] << 16
+                         | words[reg.low - _model.energyFirst];
+            double kwh = (double)raw / 10.0;
             if (kwh > MAX_PLAUSIBLE_KWH) {
                 strlcpy(status, "Energy value out of range", statusSize);
                 return ENERGY_FAILED;
@@ -122,6 +174,8 @@ private:
     }
 
     ModbusTcpClient _client;                            // stays connected between polls
+    const Model&    _model;
+    const bool      _useCt;
 };
 
 }  // namespace

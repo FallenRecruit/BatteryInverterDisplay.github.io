@@ -70,6 +70,8 @@ esp_err_t handleGetSettings(httpd_req_t* req) {
     cJSON_AddNumberToObject(doc, "inverterPort", s.inverterPort);
     cJSON_AddNumberToObject(doc, "modbusUnitId", s.modbusUnitId);
     cJSON_AddNumberToObject(doc, "goodweGrid", s.goodweGrid);
+    cJSON_AddNumberToObject(doc, "deyePhase", s.deyePhase);
+    cJSON_AddNumberToObject(doc, "deyeGrid", s.deyeGrid);
     cJSON_AddNumberToObject(doc, "pollSeconds", s.pollSeconds);
     addNumber(doc, "batteryCapacityKwh", s.batteryCapacityKwh);
     addNumber(doc, "minSocPct", s.minSocPct);
@@ -250,6 +252,10 @@ const char* applyInverter(const cJSON* in, Settings& s) {
     if (!readInt(in, "pollSeconds", 1, 60, s.pollSeconds)) return "Poll interval must be 1 to 60 seconds";
     if (!readInt(in, "goodweGrid", GOODWE_GRID_METER, GOODWE_GRID_INVERTER, s.goodweGrid))
         return "Unknown GoodWe grid totals choice";
+    if (!readInt(in, "deyePhase", DEYE_THREE_PHASE, DEYE_SINGLE_PHASE, s.deyePhase))
+        return "Unknown Deye type";
+    if (!readInt(in, "deyeGrid", DEYE_GRID_POWER, DEYE_GRID_CT, s.deyeGrid))
+        return "Unknown Deye grid reading";
     return nullptr;
 }
 

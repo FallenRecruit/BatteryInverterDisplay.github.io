@@ -51,6 +51,16 @@ button:disabled{opacity:.5}
 <input id="inverterPort" type="number" min="1" max="65535">
 <label for="modbusUnitId">Modbus unit ID</label>
 <input id="modbusUnitId" type="number" min="1" max="247">
+<label for="deyePhase">Deye type (Deye only)</label>
+<select id="deyePhase">
+<option value="0">Three-phase</option>
+<option value="1">Single-phase</option>
+</select>
+<label for="deyeGrid">Deye grid reading (single-phase Deye only)</label>
+<select id="deyeGrid">
+<option value="0">Grid power (register 169)</option>
+<option value="1">CT clamp (register 172)</option>
+</select>
 <label for="goodweGrid">GoodWe grid totals (Energy Today, GoodWe only)</label>
 <select id="goodweGrid">
 <option value="0">Grid meter</option>
@@ -81,7 +91,8 @@ button:disabled{opacity:.5}
 const $ = id => document.getElementById(id);
 const TEXT = ['wifiSsid','inverterIp','deviceName'];
 const NUMBERS = ['inverterType','inverterPort','modbusUnitId','pollSeconds',
-                 'batteryCapacityKwh','minSocPct','maxSocPct','timeZone','goodweGrid'];
+                 'batteryCapacityKwh','minSocPct','maxSocPct','timeZone','goodweGrid',
+                 'deyePhase','deyeGrid'];
 const UNIT_ID = {0:247, 1:1, 2:247, 3:1};
 const say = text => $('msg').textContent = text;
 

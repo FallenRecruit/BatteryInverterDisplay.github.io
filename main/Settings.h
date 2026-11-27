@@ -18,6 +18,18 @@ enum GoodweGridSource : uint8_t {
     GOODWE_GRID_INVERTER = 1    // the inverter's own counters: what crosses its AC port
 };
 
+// Deye uses different registers for the two families
+enum DeyePhase : uint8_t {
+    DEYE_THREE_PHASE  = 0,
+    DEYE_SINGLE_PHASE = 1
+};
+
+// Single-phase Deye has two candidate grid power registers
+enum DeyeGridSource : uint8_t {
+    DEYE_GRID_POWER = 0,   // register 169, "grid power"
+    DEYE_GRID_CT    = 1    // register 172, the external CT clamp
+};
+
 struct Settings {
     char     wifiSsid[33];      // empty = not configured -> AP setup mode
     char     wifiPass[65];
@@ -33,6 +45,8 @@ struct Settings {
     uint8_t  backlightPct;      // 5..100
     uint8_t  timeZone;          // index for settingsTimeZoneName/Rule, 0 = UTC
     uint8_t  goodweGrid;        // GoodweGridSource
+    uint8_t  deyePhase;         // DeyePhase
+    uint8_t  deyeGrid;          // DeyeGridSource, single-phase only
 };
 
 extern Settings g_settings;
