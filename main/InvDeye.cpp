@@ -1,10 +1,11 @@
-// InvDeye.cpp - Deye hybrid over plain Modbus TCP (not the Solarman V5 logger protocol)
+// InvDeye.cpp - Deye hybrid over Modbus TCP or RTU (not the Solarman V5 logger protocol)
 //
 // Three-phase and single-phase models use different registers; Settings.deyePhase picks one.
 // EVERYTHING here is UNVERIFIED until checked against Deye documents or a real inverter.
 #include "Inverter.h"
-#include "ModbusTcp.h"
+#include "ModbusClient.h"
 #include "NetManager.h"
+#include <memory>
 #include <string.h>
 
 namespace {
@@ -96,19 +97,21 @@ const float   MAX_NEGATIVE_LOAD_NOISE_KW = 0.05f;
 class DeyeDriver : public InverterDriver {
 public:
     explicit DeyeDriver(const Settings& s)
-        : _client(s.inverterIp, s.inverterPort, s.modbusUnitId),
+        : _client(modbusCreateClient(s)),
           _model(s.deyePhase == DEYE_SINGLE_PHASE ? MODEL_SINGLE_PHASE : MODEL_THREE_PHASE),
           _useCt(s.deyePhase == DEYE_SINGLE_PHASE && s.deyeGrid == DEYE_GRID_CT) {}
     const char* name() override { return "Deye"; }
 
     // d is only changed (apart from the status) when every value was read and is plausible
     bool poll(InverterData& d) override {
-        NetInfo net;
-        netGetInfo(net);
-        if (!net.connected) {                 // also: no sockets before the TCP/IP stack is up
-            _client.close();
-            inverterSetStatus(d, "Waiting for WiFi");
-            return false;
+        if (_client->needsWifi()) {
+            NetInfo net;
+            netGetInfo(net);
+            if (!net.connected) {             // also: no sockets before the TCP/IP stack is up
+                _client->close();
+                inverterSetStatus(d, "Waiting for WiFi");
+                return false;
+            }
         }
         float value[REG_TOTAL];
         for (int i = 0; i < REG_TOTAL; i++) {
@@ -120,9 +123,9 @@ public:
 
     EnergyResult readEnergy(EnergyCounters& out, char* status, size_t statusSize) override {
         uint16_t words[ENERGY_MAX_BLOCK];
-        ModbusStatus read = _client.read(ENERGY_FUNCTION, _model.energyFirst, _model.energyRegisters, words);
+        ModbusStatus read = _client->read(ENERGY_FUNCTION, _model.energyFirst, _model.energyRegisters, words);
         if (read != MODBUS_OK) {
-            modbusStatusText(read, _client.exceptionCode(), status, statusSize);
+            modbusStatusText(read, _client->exceptionCode(), status, statusSize);
             return ENERGY_FAILED;
         }
         EnergyCounters result = {};
@@ -143,10 +146,10 @@ public:
 private:
     bool readValue(const Register& reg, float& out, InverterData& d) {
         uint16_t raw = 0;
-        ModbusStatus status = _client.read(reg.function, reg.address, reg.count, &raw);
+        ModbusStatus status = _client->read(reg.function, reg.address, reg.count, &raw);
         if (status != MODBUS_OK) {
             char text[sizeof(d.status)];
-            modbusStatusText(status, _client.exceptionCode(), text, sizeof(text));
+            modbusStatusText(status, _client->exceptionCode(), text, sizeof(text));
             inverterSetStatus(d, text);
             return false;
         }
@@ -173,7 +176,7 @@ private:
         return true;
     }
 
-    ModbusTcpClient _client;                            // stays connected between polls
+    std::unique_ptr<ModbusClient> _client;              // TCP or RS485
     const Model&    _model;
     const bool      _useCt;
 };

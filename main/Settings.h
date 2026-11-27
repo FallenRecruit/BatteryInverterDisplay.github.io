@@ -30,6 +30,14 @@ enum DeyeGridSource : uint8_t {
     DEYE_GRID_CT    = 1    // register 172, the external CT clamp
 };
 
+// How the display reaches the inverter
+enum ModbusLink : uint8_t {
+    MODBUS_LINK_TCP   = 0,
+    MODBUS_LINK_RS485 = 1   // Modbus RTU on the board's RS485 port
+};
+
+enum RtuParity : uint8_t { RTU_PARITY_NONE = 0, RTU_PARITY_EVEN = 1, RTU_PARITY_ODD = 2 };
+
 struct Settings {
     char     wifiSsid[33];      // empty = not configured -> AP setup mode
     char     wifiPass[65];
@@ -47,6 +55,9 @@ struct Settings {
     uint8_t  goodweGrid;        // GoodweGridSource
     uint8_t  deyePhase;         // DeyePhase
     uint8_t  deyeGrid;          // DeyeGridSource, single-phase only
+    uint8_t  modbusLink;        // ModbusLink
+    uint8_t  rtuBaud;           // index for settingsRtuBaud(), 0 = 9600
+    uint8_t  rtuParity;         // RtuParity
 };
 
 extern Settings g_settings;
@@ -70,6 +81,9 @@ const char* settingsApplyWifi(Settings& s, const char* ssid, const char* pass);
 uint8_t     settingsTimeZoneCount();
 const char* settingsTimeZoneName(uint8_t index);    // out of range gives UTC
 const char* settingsTimeZoneRule(uint8_t index);    // POSIX TZ string with daylight saving
+
+uint8_t     settingsRtuBaudCount();
+uint32_t    settingsRtuBaud(uint8_t index);         // out of range gives 9600
 
 uint8_t     settingsDefaultUnitId(uint8_t inverterType);
 const char* inverterTypeName(uint8_t inverterType);

@@ -89,7 +89,10 @@ touch screen or join the setup network.
 |---|---|
 | WiFi name and password | A blank password keeps the saved one only if the name is unchanged |
 | Inverter type | Choosing a type fills in its usual unit ID. **Simulation** is the default |
-| Inverter IP, port, unit ID | Port 502 is usual for Modbus TCP |
+| Connection | **Modbus TCP** (default) or **RS485** (Modbus RTU), for every inverter type |
+| Inverter IP and port | TCP only; port 502 is usual |
+| RS485 speed and parity | RS485 only; default 9600, none (always 8 data bits, 1 stop bit) |
+| Unit ID | The inverter's Modbus address, for either connection |
 | Poll interval | 1 to 60 seconds, default 5 |
 | Battery capacity | Used for time to full or empty |
 | Minimum / maximum charge | Web page only; defaults 10% and 100% |
@@ -178,7 +181,9 @@ time **blue** (Empty is red); battery level **green**, **orange** below 35%, **r
 | `OK` | Last reading succeeded |
 | `Waiting for WiFi` | Not connected to your network (always so in setup mode) |
 | `Modbus connect failed` | No TCP connection: IP, port, inverter or simulator running, firewall |
-| `Modbus timeout` | Connected but no reply: unit ID, gateway, busy device |
+| `Modbus CRC error` | RS485: damaged reply. Check speed and parity, and the wiring |
+| `RS485 port error` | RS485: the display could not use its serial port |
+| `Modbus timeout` | No reply: unit ID, gateway, busy device. RS485: also wiring (try swapping A and B), speed, parity |
 | `Modbus connection closed` | The other end closed it; some devices allow only one client |
 | `Modbus error 0xNN` | The device refused. `02` usually means a register it does not have |
 | `Modbus bad response` | The reply failed a validity check |
@@ -187,7 +192,28 @@ time **blue** (Empty is red); battery level **green**, **orange** below 35%, **r
 
 ## Inverters
 
-Only plain **Modbus TCP** is supported. Register tables are at the top of each `main/Inv*.cpp`.
+**Modbus TCP** and **Modbus RTU over RS485** are supported, with the same registers. Register
+tables are at the top of each `main/Inv*.cpp`.
+
+### RS485
+
+The display's RS485 port (GPIO16 send, GPIO15 receive) switches direction by itself. Choose
+**RS485** as the connection, then set speed, parity and unit ID to match the inverter. The IP
+address and port are ignored. The inverter readings then do not need WiFi, but the web page, the
+clock and Energy Today still do.
+
+- **Wiring:** A to A and B to B, plus ground if both ends have it. Labels differ between makers; if
+  nothing is received, swap A and B.
+- **One controller only:** RS485 allows one device that asks. Do not share a port already used by
+  a smart meter, a battery or another monitor.
+- **Sigenergy:** its protocol gives 9600, no parity, address 247, and at least 1 second between requests.
+- **GoodWe:** GoodWe's third-party Modbus document for its high-voltage storage inverters gives
+  9600, no parity, address 247. It does not name the EHA, and no pin layout for the EHA was found.
+- **Deye:** no source for speed or parity was found: **9600, none is a guess to start from**. The
+  unit ID is the inverter's "Modbus SN", usually 1. Which RS485 socket and pins to use depends on
+  the model; check its manual.
+- Tested between the display and a USB-RS485 adapter with the simulator (9600 no parity, and 115200
+  even parity). **Not tested with any real inverter.**
 
 | Type | Unit ID | Function | Source of the register map | Not verified / limits |
 |---|---|---|---|---|
@@ -197,7 +223,8 @@ Only plain **Modbus TCP** is supported. Register tables are at the top of each `
 | Sigenergy | 247 | 4 | [Sigenergy Modbus Protocol V2.7](https://www.sigenergy.com/uploads/us_download/1755488219226583.pdf) | Everything on real hardware; see below |
 
 - **Deye:** the usual WiFi logger stick (port 8899) speaks Solarman V5, which is **not**
-  supported. You need real Modbus TCP, for example an RS485-to-network gateway.
+  supported. Use the display's own **RS485** connection, or real Modbus TCP, for example through an
+  RS485-to-network gateway.
   - **Single-phase** registers come from community projects (StephanJoubert/home_assistant_solarman,
     davidrapan/ha-solarman, kellerza/sunsynk). None says which sign is charging or importing; the
     display assumes the same as three-phase. Check both directions on your inverter.
@@ -223,9 +250,9 @@ Set the inverter's IP, port and unit ID, then read raw values in a browser:
 
 `http://DISPLAY-IP/api/modbus?fc=3&addr=588&count=1&code=1111`
 
-`fc` is 3 or 4, `count` is 1 to 125. It always uses the **saved** inverter address. Each request
-opens a new connection while the driver may hold another, so a device that allows one client may
-refuse it. Do not call it rapidly. Compare the values with the maker's app at the same moment,
+`fc` is 3 or 4, `count` is 1 to 125. It always uses the **saved** connection and address. Over TCP,
+each request opens a new connection while the driver may hold another, so a device that allows one
+client may refuse it. Over RS485, requests take turns with normal polling. Do not call it rapidly. Compare the values with the maker's app at the same moment,
 including while charging, discharging, importing and exporting to check directions.
 
 ## Testing with the simulator
@@ -235,6 +262,13 @@ It needs only Python. From that folder:
 
 ```powershell
 python modbus_sim.py --port 1502 --preset charging
+```
+
+For RS485, connect a USB-RS485 adapter to the display and name its port (this needs `pyserial`;
+match the display's speed and parity with `--baud` and `--parity N`, `E` or `O`):
+
+```powershell
+python modbus_sim.py --port 1502 --serial COM6 --baud 9600 --parity N
 ```
 
 Set the display's inverter IP to the PC's address, port 1502, and the unit ID above. Windows may
@@ -284,7 +318,7 @@ is 401, or 429 while locked.
 | `main/main.cpp`, `Board.*` | Start-up, board and brightness |
 | `main/Settings.*` | Settings stored in NVS |
 | `main/Inverter.*`, `Inv*.cpp`, `PollTask.*` | Data model, drivers, background polling |
-| `main/ModbusTcp.*` | Modbus TCP client |
+| `main/ModbusClient.*`, `ModbusTcp.*`, `ModbusRtu.*` | Modbus over TCP and over RS485 |
 | `main/NetManager.*`, `CaptiveDns.*` | WiFi, setup mode, captive portal |
 | `main/WebConfig.*`, `web_page.html` | Web page and API |
 | `main/UI.*`, `HeaderBar.*`, `SettingsUI.*` | Swiping, header bar, problem line, touch settings |

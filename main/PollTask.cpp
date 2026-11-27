@@ -33,8 +33,12 @@ static uint32_t sourceId(const Settings& s) {
     };
     mix(&s.inverterType, sizeof(s.inverterType));
     if (s.inverterType != INV_SIM) {
-        mix(s.inverterIp, strlen(s.inverterIp));
-        mix(&s.inverterPort, sizeof(s.inverterPort));
+        if (s.modbusLink == MODBUS_LINK_RS485) {       // TCP keeps its earlier identity
+            mix(&s.modbusLink, sizeof(s.modbusLink));
+        } else {
+            mix(s.inverterIp, strlen(s.inverterIp));
+            mix(&s.inverterPort, sizeof(s.inverterPort));
+        }
         mix(&s.modbusUnitId, sizeof(s.modbusUnitId));
     }
     if (s.inverterType == INV_GOODWE) mix(&s.goodweGrid, sizeof(s.goodweGrid));

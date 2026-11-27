@@ -45,6 +45,13 @@ lv_obj_t* s_pass;
 lv_obj_t* s_type;
 lv_obj_t* s_ip;
 lv_obj_t* s_port;
+lv_obj_t* s_ipLabel;                                   // network rows give way to RS485 rows
+lv_obj_t* s_portLabel;
+lv_obj_t* s_link;
+lv_obj_t* s_baud;
+lv_obj_t* s_baudLabel;
+lv_obj_t* s_parity;
+lv_obj_t* s_parityLabel;
 lv_obj_t* s_unit;
 lv_obj_t* s_capacity;
 lv_obj_t* s_poll;
@@ -116,15 +123,20 @@ bool parseInt(const char* text, long lo, long hi, long& out) {
 const char* readInverter(Settings& s) {
     s.inverterType = (uint8_t)lv_dropdown_get_selected(s_type);   // list order matches InverterType
 
-    const char* ip = lv_textarea_get_text(s_ip);
-    in_addr parsed;
-    if (strlen(ip) >= sizeof(s.inverterIp) || inet_pton(AF_INET, ip, &parsed) != 1)
-        return "Inverter IP is not a valid address";
-    strlcpy(s.inverterIp, ip, sizeof(s.inverterIp));
+    s.modbusLink = (uint8_t)lv_dropdown_get_selected(s_link);     // list orders match the enums
+    s.rtuBaud = (uint8_t)lv_dropdown_get_selected(s_baud);
+    s.rtuParity = (uint8_t)lv_dropdown_get_selected(s_parity);
 
     long value;
-    if (!parseInt(lv_textarea_get_text(s_port), 1, 65535, value)) return "Port must be 1 to 65535";
-    s.inverterPort = (uint16_t)value;
+    if (s.modbusLink == MODBUS_LINK_TCP) {           // over RS485 the saved address is kept
+        const char* ip = lv_textarea_get_text(s_ip);
+        in_addr parsed;
+        if (strlen(ip) >= sizeof(s.inverterIp) || inet_pton(AF_INET, ip, &parsed) != 1)
+            return "Inverter IP is not a valid address";
+        strlcpy(s.inverterIp, ip, sizeof(s.inverterIp));
+        if (!parseInt(lv_textarea_get_text(s_port), 1, 65535, value)) return "Port must be 1 to 65535";
+        s.inverterPort = (uint16_t)value;
+    }
     if (!parseInt(lv_textarea_get_text(s_unit), 1, 247, value)) return "Unit ID must be 1 to 247";
     s.modbusUnitId = (uint8_t)value;
     return nullptr;
@@ -243,6 +255,20 @@ void showMakeOptions() {
     setShown(s_goodweGridLabel, s_goodweGrid, type == INV_GOODWE);
     setShown(s_deyePhaseLabel, s_deyePhase, deye);
     setShown(s_deyeGridLabel, s_deyeGrid, deye && lv_dropdown_get_selected(s_deyePhase) == DEYE_SINGLE_PHASE);
+}
+
+// IP address and port for TCP; speed and parity for RS485
+void showLinkOptions() {
+    bool serial = lv_dropdown_get_selected(s_link) == MODBUS_LINK_RS485;
+    setShown(s_ipLabel, s_ip, !serial);
+    setShown(s_portLabel, s_port, !serial);
+    setShown(s_baudLabel, s_baud, serial);
+    setShown(s_parityLabel, s_parity, serial);
+}
+
+void onLinkChosen(lv_event_t*) {
+    hideKeyboard();
+    showLinkOptions();
 }
 
 void onDeyePhaseChosen(lv_event_t*) {
@@ -394,8 +420,10 @@ lv_obj_t* createTextBox(lv_coord_t x, lv_coord_t y, lv_coord_t w, uint32_t maxLe
 
 // A caption on the left of a column with its number box on the right
 lv_obj_t* createNumberRow(int column, int row, const char* caption, uint32_t maxLength,
-                          const char* accepted, const char* value) {
-    createLabel(caption, &lv_font_montserrat_20, COL_MUTED, COLUMN_X[column], ROW_Y[row] + 8);
+                          const char* accepted, const char* value, lv_obj_t** captionOut = nullptr) {
+    lv_obj_t* label = createLabel(caption, &lv_font_montserrat_20, COL_MUTED,
+                                  COLUMN_X[column], ROW_Y[row] + 8);
+    if (captionOut) *captionOut = label;
     return createTextBox(COLUMN_X[column] + 140, ROW_Y[row], COLUMN_W - 140, maxLength, accepted, value);
 }
 
@@ -421,6 +449,34 @@ void createWifiColumn(const Settings& s) {
     lv_textarea_set_placeholder_text(s_pass, "Password (blank keeps saved)");
 }
 
+// Choosing from a list closes the keyboard
+void onListChosen(lv_event_t*) {
+    hideKeyboard();
+}
+
+// A caption and list in the middle column
+lv_obj_t* createLinkRow(lv_obj_t*& caption, const char* text, lv_coord_t y, const char* options,
+                        lv_event_cb_t callback, uint8_t selected) {
+    caption = createLabel(text, &lv_font_montserrat_20, COL_MUTED, COLUMN_X[1], y + 8);
+    lv_obj_t* list = createDropdown(COLUMN_X[1] + 140, y, COLUMN_W - 140, options, callback);
+    lv_dropdown_set_selected(list, selected);
+    return list;
+}
+
+// Speed and parity share their rows with IP address and port
+void createLinkOptions(const Settings& s) {
+    static char bauds[48];
+    size_t used = 0;
+    for (uint8_t i = 0; i < settingsRtuBaudCount() && used < sizeof(bauds); i++) {
+        used += snprintf(bauds + used, sizeof(bauds) - used, "%s%u", i ? "\n" : "", (unsigned)settingsRtuBaud(i));
+    }
+    s_baud = createLinkRow(s_baudLabel, "Speed", ROW_Y[1], bauds, onListChosen, s.rtuBaud);
+    s_parity = createLinkRow(s_parityLabel, "Parity", ROW_Y[2], "None\nEven\nOdd", onListChosen, s.rtuParity);
+    lv_obj_t* caption;
+    s_link = createLinkRow(caption, "Connection", EXTRA_ROW_Y, "TCP\nRS485", onLinkChosen, s.modbusLink);
+    showLinkOptions();
+}
+
 void createInverterColumn(const Settings& s) {
     createLabel("Inverter", &lv_font_montserrat_20, COL_TEXT, COLUMN_X[1], 74);
     createLabel("Type", &lv_font_montserrat_20, COL_MUTED, COLUMN_X[1], ROW_Y[0] + 8);
@@ -429,16 +485,12 @@ void createInverterColumn(const Settings& s) {
     lv_dropdown_set_selected(s_type, s.inverterType);
 
     char buf[8];
-    s_ip = createNumberRow(1, 1, "IP address", 15, "0123456789.", s.inverterIp);
+    s_ip = createNumberRow(1, 1, "IP address", 15, "0123456789.", s.inverterIp, &s_ipLabel);
     snprintf(buf, sizeof(buf), "%u", (unsigned)s.inverterPort);
-    s_port = createNumberRow(1, 2, "Port", 5, "0123456789", buf);
+    s_port = createNumberRow(1, 2, "Port", 5, "0123456789", buf, &s_portLabel);
+    createLinkOptions(s);
     snprintf(buf, sizeof(buf), "%u", (unsigned)s.modbusUnitId);
     s_unit = createNumberRow(1, 3, "Unit ID", 3, "0123456789", buf);
-}
-
-// Choosing from a list closes the keyboard
-void onListChosen(lv_event_t*) {
-    hideKeyboard();
 }
 
 void createTimeZoneRow(const Settings& s) {
@@ -485,7 +537,7 @@ void createBatteryColumn(const Settings& s) {
 }
 
 void createLowerArea(const Settings& s) {
-    s_message = createLabel("", &lv_font_montserrat_20, COL_TEXT, 16, 348);
+    s_message = createLabel("", &lv_font_montserrat_20, COL_TEXT, 16, 382);
 
     s_brightnessLabel = createLabel("", &lv_font_montserrat_20, COL_TEXT, 16, 410);
     s_brightness = lv_slider_create(s_screen);

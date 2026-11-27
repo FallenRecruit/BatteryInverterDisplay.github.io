@@ -45,9 +45,28 @@ button:disabled{opacity:.5}
 <option value="2">GoodWe</option>
 <option value="3">Simulation</option>
 </select>
-<label for="inverterIp">IP address</label>
+<label for="modbusLink">Connection</label>
+<select id="modbusLink">
+<option value="0">Modbus TCP (network)</option>
+<option value="1">RS485 (Modbus RTU)</option>
+</select>
+<label for="rtuBaud">RS485 speed (RS485 only)</label>
+<select id="rtuBaud">
+<option value="0">9600</option>
+<option value="1">19200</option>
+<option value="2">38400</option>
+<option value="3">57600</option>
+<option value="4">115200</option>
+</select>
+<label for="rtuParity">RS485 parity (RS485 only; 8 data bits, 1 stop bit)</label>
+<select id="rtuParity">
+<option value="0">None</option>
+<option value="1">Even</option>
+<option value="2">Odd</option>
+</select>
+<label for="inverterIp">IP address (Modbus TCP only)</label>
 <input id="inverterIp" maxlength="15" inputmode="decimal">
-<label for="inverterPort">Port</label>
+<label for="inverterPort">Port (Modbus TCP only)</label>
 <input id="inverterPort" type="number" min="1" max="65535">
 <label for="modbusUnitId">Modbus unit ID</label>
 <input id="modbusUnitId" type="number" min="1" max="247">
@@ -92,7 +111,8 @@ const $ = id => document.getElementById(id);
 const TEXT = ['wifiSsid','inverterIp','deviceName'];
 const NUMBERS = ['inverterType','inverterPort','modbusUnitId','pollSeconds',
                  'batteryCapacityKwh','minSocPct','maxSocPct','timeZone','goodweGrid',
-                 'deyePhase','deyeGrid'];
+                 'deyePhase','deyeGrid',
+                 'modbusLink','rtuBaud','rtuParity'];
 const UNIT_ID = {0:247, 1:1, 2:247, 3:1};
 const say = text => $('msg').textContent = text;
 

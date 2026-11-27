@@ -2,12 +2,13 @@
 // Settings are read and changed through settingsGetCopy()/settingsCommit(), because the
 // touch screen can save too. Changes take effect after the reboot that follows a save.
 #include "WebConfig.h"
-#include "ModbusTcp.h"
+#include "ModbusClient.h"
 #include "NetManager.h"
 #include "Passcode.h"
 #include "PollTask.h"
 #include "Settings.h"
 
+#include <memory>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -72,6 +73,9 @@ esp_err_t handleGetSettings(httpd_req_t* req) {
     cJSON_AddNumberToObject(doc, "goodweGrid", s.goodweGrid);
     cJSON_AddNumberToObject(doc, "deyePhase", s.deyePhase);
     cJSON_AddNumberToObject(doc, "deyeGrid", s.deyeGrid);
+    cJSON_AddNumberToObject(doc, "modbusLink", s.modbusLink);
+    cJSON_AddNumberToObject(doc, "rtuBaud", s.rtuBaud);
+    cJSON_AddNumberToObject(doc, "rtuParity", s.rtuParity);
     cJSON_AddNumberToObject(doc, "pollSeconds", s.pollSeconds);
     addNumber(doc, "batteryCapacityKwh", s.batteryCapacityKwh);
     addNumber(doc, "minSocPct", s.minSocPct);
@@ -170,13 +174,19 @@ esp_err_t handleModbus(httpd_req_t* req) {
     settingsGetCopy(s);
 
     static uint16_t registers[MODBUS_MAX_REGISTERS];   // only the server task runs this
-    ModbusTcpClient client(s.inverterIp, s.inverterPort, s.modbusUnitId);
-    ModbusStatus status = client.read((uint8_t)function, (uint16_t)address, (uint16_t)count, registers);
+    std::unique_ptr<ModbusClient> client(modbusCreateClient(s));
+    ModbusStatus status = client->read((uint8_t)function, (uint16_t)address, (uint16_t)count, registers);
 
     cJSON* doc = cJSON_CreateObject();
     cJSON_AddBoolToObject(doc, "ok", status == MODBUS_OK);
-    cJSON_AddStringToObject(doc, "host", s.inverterIp);
-    cJSON_AddNumberToObject(doc, "port", s.inverterPort);
+    if (s.modbusLink == MODBUS_LINK_RS485) {
+        cJSON_AddStringToObject(doc, "link", "rs485");
+        cJSON_AddNumberToObject(doc, "baud", settingsRtuBaud(s.rtuBaud));
+    } else {
+        cJSON_AddStringToObject(doc, "link", "tcp");
+        cJSON_AddStringToObject(doc, "host", s.inverterIp);
+        cJSON_AddNumberToObject(doc, "port", s.inverterPort);
+    }
     cJSON_AddNumberToObject(doc, "unit", s.modbusUnitId);
     cJSON_AddNumberToObject(doc, "fc", function);
     cJSON_AddNumberToObject(doc, "addr", address);
@@ -186,7 +196,7 @@ esp_err_t handleModbus(httpd_req_t* req) {
         return sendJson(req, "200 OK", doc);
     }
     char text[32];
-    modbusStatusText(status, client.exceptionCode(), text, sizeof(text));
+    modbusStatusText(status, client->exceptionCode(), text, sizeof(text));
     cJSON_AddStringToObject(doc, "error", text);
     return sendJson(req, "502 Bad Gateway", doc);
 }
@@ -256,6 +266,12 @@ const char* applyInverter(const cJSON* in, Settings& s) {
         return "Unknown Deye type";
     if (!readInt(in, "deyeGrid", DEYE_GRID_POWER, DEYE_GRID_CT, s.deyeGrid))
         return "Unknown Deye grid reading";
+    if (!readInt(in, "modbusLink", MODBUS_LINK_TCP, MODBUS_LINK_RS485, s.modbusLink))
+        return "Unknown connection type";
+    if (!readInt(in, "rtuBaud", 0, settingsRtuBaudCount() - 1, s.rtuBaud))
+        return "Unknown RS485 speed";
+    if (!readInt(in, "rtuParity", RTU_PARITY_NONE, RTU_PARITY_ODD, s.rtuParity))
+        return "Unknown RS485 parity";
     return nullptr;
 }
 

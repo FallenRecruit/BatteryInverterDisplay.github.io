@@ -49,6 +49,15 @@ static const TimeZoneChoice& timeZoneAt(uint8_t index) {
 const char* settingsTimeZoneName(uint8_t index) { return timeZoneAt(index).name; }
 const char* settingsTimeZoneRule(uint8_t index) { return timeZoneAt(index).rule; }
 
+// The saved setting is the position in this list: only ever add to the end
+static const uint32_t RTU_BAUDS[] = {9600, 19200, 38400, 57600, 115200};
+
+uint8_t settingsRtuBaudCount() { return sizeof(RTU_BAUDS) / sizeof(RTU_BAUDS[0]); }
+
+uint32_t settingsRtuBaud(uint8_t index) {
+    return RTU_BAUDS[index < settingsRtuBaudCount() ? index : 0];
+}
+
 uint8_t settingsDefaultUnitId(uint8_t t) {
     switch (t) {
         case INV_SIGENERGY: return 247;
@@ -101,6 +110,9 @@ void settingsSanitize(Settings& s) {
     if (s.goodweGrid > GOODWE_GRID_INVERTER) s.goodweGrid = GOODWE_GRID_METER;
     if (s.deyePhase > DEYE_SINGLE_PHASE) s.deyePhase = DEYE_THREE_PHASE;
     if (s.deyeGrid > DEYE_GRID_CT) s.deyeGrid = DEYE_GRID_POWER;
+    if (s.modbusLink > MODBUS_LINK_RS485) s.modbusLink = MODBUS_LINK_TCP;
+    if (s.rtuBaud >= settingsRtuBaudCount()) s.rtuBaud = 0;
+    if (s.rtuParity > RTU_PARITY_ODD) s.rtuParity = RTU_PARITY_NONE;
 }
 
 // Keys and value types match the Arduino version (floats are 4-byte blobs).
@@ -147,6 +159,9 @@ bool settingsLoad() {
     nvs_get_u8(h, "gwGrid", &s.goodweGrid);
     nvs_get_u8(h, "dyPhase", &s.deyePhase);
     nvs_get_u8(h, "dyGrid", &s.deyeGrid);
+    nvs_get_u8(h, "link", &s.modbusLink);
+    nvs_get_u8(h, "rtuBaud", &s.rtuBaud);
+    nvs_get_u8(h, "rtuPar", &s.rtuParity);
     nvs_close(h);
 
     settingsSanitize(s);
@@ -169,7 +184,10 @@ static bool writeAll(nvs_handle_t h, const Settings& s) {
         && nvs_set_u8(h, "tz", s.timeZone) == ESP_OK
         && nvs_set_u8(h, "gwGrid", s.goodweGrid) == ESP_OK
         && nvs_set_u8(h, "dyPhase", s.deyePhase) == ESP_OK
-        && nvs_set_u8(h, "dyGrid", s.deyeGrid) == ESP_OK;
+        && nvs_set_u8(h, "dyGrid", s.deyeGrid) == ESP_OK
+        && nvs_set_u8(h, "link", s.modbusLink) == ESP_OK
+        && nvs_set_u8(h, "rtuBaud", s.rtuBaud) == ESP_OK
+        && nvs_set_u8(h, "rtuPar", s.rtuParity) == ESP_OK;
 }
 
 bool settingsSave() {

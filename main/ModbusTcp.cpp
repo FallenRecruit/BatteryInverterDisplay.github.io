@@ -2,7 +2,6 @@
 #include "ModbusTcp.h"
 
 #include <errno.h>
-#include <stdio.h>
 #include <string.h>
 #include "esp_timer.h"
 #include "lwip/sockets.h"
@@ -57,18 +56,6 @@ ModbusStatus receiveAll(int sock, uint8_t* data, size_t length, int64_t deadline
 
 }  // namespace
 
-void modbusStatusText(ModbusStatus status, uint8_t exceptionCode, char* buf, size_t size) {
-    switch (status) {
-        case MODBUS_OK:             snprintf(buf, size, "OK"); break;
-        case MODBUS_BAD_REQUEST:    snprintf(buf, size, "Modbus bad request"); break;
-        case MODBUS_CONNECT_FAILED: snprintf(buf, size, "Modbus connect failed"); break;
-        case MODBUS_TIMEOUT:        snprintf(buf, size, "Modbus timeout"); break;
-        case MODBUS_CLOSED:         snprintf(buf, size, "Modbus connection closed"); break;
-        case MODBUS_BAD_RESPONSE:   snprintf(buf, size, "Modbus bad response"); break;
-        case MODBUS_EXCEPTION:      snprintf(buf, size, "Modbus error 0x%02X", exceptionCode); break;
-    }
-}
-
 void modbusBuildRequest(uint8_t (&out)[MODBUS_REQUEST_BYTES], uint16_t transaction, uint8_t unit,
                         uint8_t function, uint16_t address, uint16_t count) {
     put16(out + 0, transaction);
@@ -85,20 +72,6 @@ ModbusStatus modbusParseHeader(const uint8_t* header, uint16_t transaction, size
     uint16_t length = get16(header + 4);        // unit id + PDU
     if (length < 3 || length > MODBUS_MAX_PDU_BYTES + 1) return MODBUS_BAD_RESPONSE;
     pduLength = length - 1;
-    return MODBUS_OK;
-}
-
-ModbusStatus modbusParsePdu(const uint8_t* pdu, size_t length, uint8_t function, uint16_t count,
-                            uint16_t* registers, uint8_t& exceptionCode) {
-    if (length < 2) return MODBUS_BAD_RESPONSE;
-    if (pdu[0] == (function | 0x80)) {
-        if (length != 2) return MODBUS_BAD_RESPONSE;
-        exceptionCode = pdu[1];
-        return MODBUS_EXCEPTION;
-    }
-    size_t dataBytes = 2u * count;
-    if (pdu[0] != function || pdu[1] != dataBytes || length != dataBytes + 2) return MODBUS_BAD_RESPONSE;
-    for (uint16_t i = 0; i < count; i++) registers[i] = get16(pdu + 2 + 2 * i);
     return MODBUS_OK;
 }
 
@@ -161,10 +134,7 @@ ModbusStatus ModbusTcpClient::exchange(uint8_t function, uint16_t address, uint1
 ModbusStatus ModbusTcpClient::read(uint8_t function, uint16_t address, uint16_t count,
                                    uint16_t* registers) {
     _exceptionCode = 0;
-    if ((function != 3 && function != 4) || count < 1 || count > MODBUS_MAX_REGISTERS
-        || !registers || (uint32_t)address + count > 0x10000) {
-        return MODBUS_BAD_REQUEST;
-    }
+    if (!modbusReadArgumentsValid(function, address, count, registers)) return MODBUS_BAD_REQUEST;
     int64_t deadline = esp_timer_get_time() + DEADLINE_US;
     bool reused = _socket >= 0;
     ModbusStatus status = reused ? MODBUS_OK : open(deadline);

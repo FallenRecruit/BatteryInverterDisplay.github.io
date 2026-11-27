@@ -27,7 +27,10 @@ Waveshare ESP32-S3-Touch-LCD-7B (1024x600). Everything is configured on the devi
   IO4 = SD card CS, IO5 = USB/CAN select (0 = USB, 1 = CAN). Never write IO5 yourself; leave it as the Waveshare init sets it.
 - The panel has no direct backlight/reset/DISP GPIO (all are -1 in rgb_lcd_port.h). Backlight goes only through the expander.
 - GPIOs used by the display/touch (never use them for anything else):
-  0,1,2,3,4,5,7,8,9,10,14,17,18,21,38,39,40,41,42,45,46,47,48. GPIO 35-37 are PSRAM. Do not use any other GPIO at all in this project.
+  0,1,2,3,4,5,7,8,9,10,14,17,18,21,38,39,40,41,42,45,46,47,48. GPIO 35-37 are PSRAM. Do not use any other GPIO in this project, except for RS485 below.
+- RS485 (user approved 2026-11-27): SP3485 on UART1, TX = GPIO16, RX = GPIO15 (Waveshare ESP-IDF example
+  05-RS485). The board switches send/receive by itself: no direction pin. Verified over real wiring to a
+  USB-RS485 adapter at 9600 8N1 and 115200 8E1; no echo of our own bytes was seen with nothing attached.
 - The Waveshare driver owns the I2C bus on GPIO8/9. Do NOT call Wire.begin() and do not create another I2C bus.
 
 ## Toolchain
@@ -102,7 +105,9 @@ Each driver converts the inverter's own convention to this one.
 - NetManager.h/.cpp   : WiFi STA connect; if no SSID saved or connect fails after 20 s, start AP mode
 - WebConfig.h/.cpp    : esp_http_server config page (main/web_page.html, embedded) + JSON API
 - CaptiveDns.h/.cpp   : small DNS responder for the captive portal in AP mode
+- ModbusClient.h/.cpp : what both links share, and modbusCreateClient(settings). Drivers use only this.
 - ModbusTcp.h/.cpp    : minimal Modbus TCP client (function 0x03 and 0x04)
+- ModbusRtu.h/.cpp    : Modbus RTU on RS485; one mutex shares the port between tasks
 - Inverter.h/.cpp     : InverterData, InverterDriver, factory, computeTimeRemaining(), formatTimeRemaining(), MovingAverage   [DONE]
 - InvSim.cpp [DONE], InvDeye.cpp / InvGoodWe.cpp / InvSigenergy.cpp [STUBS, filled in the driver phase]:
                         one file each, NO per-driver header. Each file defines its class inside an anonymous namespace
@@ -143,9 +148,18 @@ Shared between PollTask and UI with a FreeRTOS mutex (separate from the LVGL mut
 - Sigenergy: Modbus TCP, default port 502, plant-level unit ID 247.
 - Deye: the WiFi logger stick usually speaks Solarman V5 on port 8899 (NOT plain Modbus TCP).
   Real Modbus TCP needs an RS485-to-Ethernet/WiFi gateway on the inverter RS485 port. Host and port are
-  therefore configurable. Implement plain Modbus TCP only. Solarman V5 is out of scope unless the user asks.
+  therefore configurable. Modbus TCP or RTU only. Solarman V5 is out of scope unless the user asks.
 - GoodWe: native protocol is UDP 8899. Modbus TCP on port 502 exists on newer LAN/WiFi modules for ET/EH.
-  Plain Modbus TCP only; unit ID 247.
+  Modbus TCP or RTU only; unit ID 247.
+- RS485 / RTU (user asked 2026-11-27, Settings.modbusLink 0 TCP default, 1 RS485; rtuBaud index into
+  {9600, 19200, 38400, 57600, 115200}; rtuParity none/even/odd; 8 data bits, 1 stop). Same register maps.
+  Sigenergy protocol V2.7: 9600 8N1, plant address 247, at least 1 s between requests. GoodWe 'Modbus
+  Protocol Hybrid' (third-party document from GoodWe's ESA downloads, 2024-02-02, HV storage inverters;
+  EHA not named): 9600 default, address 247, no parity. It also lists PV power 35105/35109, battery
+  power 35182, SoC 37007, meter power 36025, energy 35191/35203/35206/35209 (0.1 kWh) and meter float
+  totals 36015 sell / 36017 buy (units not stated). Directions and the EHA itself remain unverified.
+  Deye: speed and parity NOT found in any source; 9600 none is only a default. Inverter RS485 pinouts:
+  none for the EHA; community-only for Deye, and they differ by model. RS485 allows one master.
 
 ### Modbus TCP framing (for the Modbus phase; use WiFiClient, no library)
 Request = 12 bytes, all multi-byte fields BIG-endian:

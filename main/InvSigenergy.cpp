@@ -7,8 +7,9 @@
 // The protocol asks for at least 1 s between requests, so each poll makes ONE block read.
 // Energy totals take two more reads, each sent at least 1.1 s after the request before it.
 #include "Inverter.h"
-#include "ModbusTcp.h"
+#include "ModbusClient.h"
 #include "NetManager.h"
+#include <memory>
 #include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -58,23 +59,25 @@ const double   MAX_PLAUSIBLE_KWH = 1.0e9;      // rejects "no value" patterns su
 
 class SigenergyDriver : public InverterDriver {
 public:
-    explicit SigenergyDriver(const Settings& s) : _client(s.inverterIp, s.inverterPort, s.modbusUnitId) {}
+    explicit SigenergyDriver(const Settings& s) : _client(modbusCreateClient(s)) {}
     const char* name() override { return "Sigenergy"; }
 
     // d is only changed (apart from the status) when the read worked and is plausible
     bool poll(InverterData& d) override {
-        NetInfo net;
-        netGetInfo(net);
-        if (!net.connected) {                 // also: no sockets before the TCP/IP stack is up
-            _client.close();
-            inverterSetStatus(d, "Waiting for WiFi");
-            return false;
+        if (_client->needsWifi()) {
+            NetInfo net;
+            netGetInfo(net);
+            if (!net.connected) {             // also: no sockets before the TCP/IP stack is up
+                _client->close();
+                inverterSetStatus(d, "Waiting for WiFi");
+                return false;
+            }
         }
         uint16_t block[BLOCK_COUNT];
-        ModbusStatus status = _client.read(BLOCK_FUNCTION, BLOCK_FIRST, BLOCK_COUNT, block);
+        ModbusStatus status = _client->read(BLOCK_FUNCTION, BLOCK_FIRST, BLOCK_COUNT, block);
         if (status != MODBUS_OK) {
             char text[sizeof(d.status)];
-            modbusStatusText(status, _client.exceptionCode(), text, sizeof(text));
+            modbusStatusText(status, _client->exceptionCode(), text, sizeof(text));
             inverterSetStatus(d, text);
             return false;
         }
@@ -88,9 +91,9 @@ public:
         for (const EnergyBlock& block : ENERGY_BLOCKS) {
             vTaskDelay(pdMS_TO_TICKS(REQUEST_GAP_MS));
             uint16_t words[ENERGY_MAX_BLOCK];
-            ModbusStatus read = _client.read(BLOCK_FUNCTION, block.first, block.count, words);
+            ModbusStatus read = _client->read(BLOCK_FUNCTION, block.first, block.count, words);
             if (read != MODBUS_OK) {
-                modbusStatusText(read, _client.exceptionCode(), status, statusSize);
+                modbusStatusText(read, _client->exceptionCode(), status, statusSize);
                 return ENERGY_FAILED;
             }
             if (!decodeEnergy(block, words, result)) {
@@ -144,7 +147,7 @@ private:
         return true;
     }
 
-    ModbusTcpClient _client;                            // stays connected between polls
+    std::unique_ptr<ModbusClient> _client;              // TCP or RS485
 };
 
 }  // namespace
