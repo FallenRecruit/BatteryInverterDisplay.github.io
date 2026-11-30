@@ -149,6 +149,17 @@ header and bottom line report only on the inverter readings.
 The **dashboard** has six tiles: Solar, Grid and House Load; then battery charge (with a level bar),
 Battery Power, and Time to Full or Empty (`Full`, `Empty` or `Idle` when there is no time to show).
 
+The **Grid** tile also shows the inverter's grid state under the number: **On Grid** (green text),
+**Off Grid** (filled orange) or **Fault** (filled red). GoodWe can also report **Waiting**, **Updating**
+or **Self-test**; a value with no known meaning shows **Unknown mode**. It fades with old data.
+
+| Type | Where it comes from (**unverified on real hardware**) |
+|---|---|
+| GoodWe | Work mode, register 35187: 0 Waiting, 1 On Grid, 2 Off Grid, 3 Fault, 4 Updating, 5 Self-test |
+| Sigenergy | Register 30009: 0 On Grid; 1 (automatic) and 2 (manual) both Off Grid |
+| Deye | Not shown yet: its register has not been researched (see `TODO.md`) |
+| Simulation | Always On Grid |
+
 On **Power Flow**, cards for Solar, Grid, House and Battery are joined to a central **Inverter**
 circle. Dots move along a line in the direction of the power; a line is plain grey when idle (0.05 kW
 or less). The battery card also shows its charge and the time to full or empty. The dots stop and the
@@ -306,7 +317,8 @@ python modbus_sim.py --port 1502 --serial COM6 --baud 9600 --parity N
 
 Set the display's inverter IP to the PC's address, port 1502, and the unit ID above. Windows may
 ask to allow Python through the firewall. Type `help` for commands, for example `preset
-discharging`, `mode timeout`, `mode ok`, or `auto` for changing values (expect small differences
+discharging`, `mode timeout`, `mode ok`, `gridmode off` (also `on`, `manual`, `wait`, `fault`,
+`updating`, `selftest`; for the Grid tile), or `auto` for changing values (expect small differences
 then, because readings are not taken at the same instant). One run serves every make, including
 single-phase Deye; there, the simulator's CT clamp reads 0.25 kW more than its grid power, so you
 can see which one is selected.
@@ -370,6 +382,7 @@ is 401, or 429 while locked.
 | `components/waveshare` | Waveshare drivers. Edited only: LVGL task stack 12 KB (`lvgl_port.h`). `arduino_shim/Arduino.h` is a three-function stand-in for one driver |
 | `components/lvgl`, `components/lv_conf.h` | LVGL 8.4.0 and its settings (heap in PSRAM) |
 | `AGENTS.md` | Rules and hardware facts for further development |
+| `TODO.md` | Items kept for later |
 
 Brightness note: the board's brightness value is inverted (0 is brightest).
 `boardSetBacklightPct()` handles this.

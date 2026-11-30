@@ -15,6 +15,21 @@ inline uint32_t inverterMillis() {
     return (uint32_t)(esp_timer_get_time() / 1000);
 }
 
+// The inverter's own on-grid / off-grid or working state
+enum GridMode : uint8_t {
+    GRID_MODE_NONE,          // this driver does not report it
+    GRID_MODE_WAIT,
+    GRID_MODE_ON_GRID,
+    GRID_MODE_OFF_GRID,
+    GRID_MODE_FAULT,
+    GRID_MODE_UPDATING,
+    GRID_MODE_SELF_TEST,
+    GRID_MODE_UNKNOWN        // a value the driver has no meaning for
+};
+
+// "On Grid", "Off Grid", ...; empty for GRID_MODE_NONE
+const char* gridModeText(GridMode mode);
+
 struct InverterData {
     float    gridKw;
     float    solarKw;
@@ -23,6 +38,7 @@ struct InverterData {
     float    socPct;
     float    hoursToFullOrEmpty;   // < 0 means idle / unknown
     float    batteryAvgKw;         // the smoothed batteryKw the time is based on
+    GridMode gridMode;
     bool     valid;                // false until the first successful poll
     uint32_t lastOkMillis;
     char     status[32];           // "OK", "Connecting", "Modbus error 0x0B", ...

@@ -135,6 +135,7 @@ Only set label text or colour when it changes.
       bool  valid;                // false until the first successful poll
       uint32_t lastOkMillis;
       char  status[32];           // "OK", "Connecting", "Modbus error 0x0B", ...
+      GridMode gridMode;          // NONE (not reported), on/off grid or working state
     };
 Shared between PollTask and UI with a FreeRTOS mutex (separate from the LVGL mutex). Copy the struct under the mutex, then release.
 
@@ -197,6 +198,13 @@ Sigenergy, FC 0x04, unit 247 (plant level). From "Sigenergy Modbus Protocol" V2.
   V2.7 has no live house load register: load = plant active (30031) + grid (30005), which ignores
   third-party PV (30194) and AC EV chargers (user approved 2026-11-26). A community integration lists
   30282 "general load power" (newer protocol, not checked in a Sigenergy document); it is not used.
+
+### Grid mode (user asked 2026-11-30; register numbers and values supplied by the user, VERIFY)
+- GoodWe work mode, FC 3, 35187 U16: 0 Wait, 1 On-Grid, 2 Off-Grid, 3 Fault, 4 Updating, 5 Self-test.
+- Sigenergy on/off grid, 30009 U16: 0 on grid, 1 off grid (auto), 2 off grid (manual); 1 and 2 both
+  show Off Grid. It is inside the existing 30004..30038 block read.
+- Deye: none yet; do not guess one. Other values show "Unknown mode". Shown on the Grid tile only.
+- Later work the user has listed is in TODO.md.
 
 ## Time to full / empty
 Settings: batteryCapacityKwh, minSocPct (default 10), maxSocPct (default 100).

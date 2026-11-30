@@ -28,12 +28,13 @@ struct Register {
 const Register REGISTERS[] = {
     {"grid sensor status", 4, 30004, 1, false, 1.0f},     // VERIFY: 1 = connected
     {"grid power",         4, 30005, 2, true,  0.001f},   // VERIFY: kW, + = importing
+    {"on/off grid",        4, 30009, 1, false, 1.0f},     // VERIFY: 0 on, 1 off (auto), 2 off (manual)
     {"battery SoC",        4, 30014, 1, false, 0.1f},     // VERIFY: %
     {"plant active power", 4, 30031, 2, true,  0.001f},   // VERIFY: kW
     {"PV power",           4, 30035, 2, true,  0.001f},   // VERIFY: kW
     {"battery power",      4, 30037, 2, true,  0.001f},   // VERIFY: kW, + = charging
 };
-enum RegisterIndex { REG_GRID_STATUS, REG_GRID, REG_SOC, REG_PLANT, REG_PV, REG_BATTERY, REG_TOTAL };
+enum RegisterIndex { REG_GRID_STATUS, REG_GRID, REG_GRID_MODE, REG_SOC, REG_PLANT, REG_PV, REG_BATTERY, REG_TOTAL };
 static_assert(sizeof(REGISTERS) / sizeof(REGISTERS[0]) == REG_TOTAL, "table and index differ");
 
 const uint8_t  BLOCK_FUNCTION = 4;
@@ -143,8 +144,14 @@ private:
         d.batteryKw = value[REG_BATTERY];
         d.solarKw   = value[REG_PV] > 0.0f ? value[REG_PV] : 0.0f;
         d.loadKw    = load > 0.0f ? load : 0.0f;
+        d.gridMode  = gridMode(value[REG_GRID_MODE]);
         inverterSetStatus(d, "OK");
         return true;
+    }
+
+    static GridMode gridMode(float raw) {
+        if (raw == 0.0f) return GRID_MODE_ON_GRID;
+        return raw == 1.0f || raw == 2.0f ? GRID_MODE_OFF_GRID : GRID_MODE_UNKNOWN;
     }
 
     std::unique_ptr<ModbusClient> _client;              // TCP or RS485

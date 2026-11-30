@@ -100,6 +100,7 @@ esp_err_t handleStatus(httpd_req_t* req) {
     cJSON_AddBoolToObject(doc, "valid", d.valid);
     cJSON_AddStringToObject(doc, "status", d.status);
     addNumber(doc, "gridKw", d.gridKw);
+    cJSON_AddStringToObject(doc, "gridMode", gridModeText(d.gridMode));
     addNumber(doc, "solarKw", d.solarKw);
     addNumber(doc, "batteryKw", d.batteryKw);
     addNumber(doc, "loadKw", d.loadKw);

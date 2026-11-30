@@ -48,6 +48,7 @@ public:
         d.batteryKw = batt;
         d.gridKw    = load - solar + batt;               // energy balance: + import, - export
         d.socPct    = _soc;
+        d.gridMode  = GRID_MODE_ON_GRID;
         inverterSetStatus(d, "OK (simulation)");
         return true;
     }

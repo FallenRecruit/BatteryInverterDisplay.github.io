@@ -15,6 +15,19 @@ void inverterSetStatus(InverterData& d, const char* text) {
     d.status[sizeof(d.status) - 1] = '\0';
 }
 
+const char* gridModeText(GridMode mode) {
+    switch (mode) {
+        case GRID_MODE_NONE:      return "";
+        case GRID_MODE_WAIT:      return "Waiting";
+        case GRID_MODE_ON_GRID:   return "On Grid";
+        case GRID_MODE_OFF_GRID:  return "Off Grid";
+        case GRID_MODE_FAULT:     return "Fault";
+        case GRID_MODE_UPDATING:  return "Updating";
+        case GRID_MODE_SELF_TEST: return "Self-test";
+        default:                  return "Unknown mode";
+    }
+}
+
 InverterDriver* inverterCreate(const Settings& s) {
     switch (s.inverterType) {
         case INV_SIGENERGY: return createSigenergyDriver(s);

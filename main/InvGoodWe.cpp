@@ -33,9 +33,15 @@ const Register REGISTERS[] = {
     {"PV2 power",     3, 35109, 2, false, 0.001f},   // VERIFY: W
     {"PV3 power",     3, 35113, 2, false, 0.001f},   // VERIFY: W
     {"PV4 power",     3, 35117, 2, false, 0.001f},   // VERIFY: W
+    {"work mode",     3, 35187, 1, false, 1.0f},     // VERIFY: see WORK_MODES
 };
-enum RegisterIndex { REG_SOC, REG_BATTERY, REG_METER, REG_LOAD, REG_PV1, REG_PV2, REG_PV3, REG_PV4, REG_TOTAL };
+enum RegisterIndex { REG_SOC, REG_BATTERY, REG_METER, REG_LOAD, REG_PV1, REG_PV2, REG_PV3, REG_PV4, REG_MODE,
+                     REG_TOTAL };
 static_assert(sizeof(REGISTERS) / sizeof(REGISTERS[0]) == REG_TOTAL, "table and index differ");
+
+// Register 35187, values 0 to 5 in this order (supplied by the user). VERIFY.
+const GridMode WORK_MODES[] = {GRID_MODE_WAIT, GRID_MODE_ON_GRID, GRID_MODE_OFF_GRID,
+                               GRID_MODE_FAULT, GRID_MODE_UPDATING, GRID_MODE_SELF_TEST};
 
 const float    MAX_NEGATIVE_LOAD_NOISE_KW = 0.05f;
 const uint32_t PV_NOT_AVAILABLE = 0xFFFFFFFF;        // VERIFY: unused PV input
@@ -169,8 +175,14 @@ private:
         d.gridKw    = 0.0f - value[REG_METER];         // assumed + = exporting; ours + = importing
         d.loadKw    = value[REG_LOAD] > 0.0f ? value[REG_LOAD] : 0.0f;
         d.solarKw   = value[REG_PV1] + value[REG_PV2] + value[REG_PV3] + value[REG_PV4];
+        d.gridMode  = workMode(value[REG_MODE]);
         inverterSetStatus(d, "OK");
         return true;
+    }
+
+    static GridMode workMode(float raw) {
+        size_t index = (size_t)raw;                    // unsigned register, so never negative
+        return index < sizeof(WORK_MODES) / sizeof(WORK_MODES[0]) ? WORK_MODES[index] : GRID_MODE_UNKNOWN;
     }
 
     std::unique_ptr<ModbusClient> _client;              // TCP or RS485

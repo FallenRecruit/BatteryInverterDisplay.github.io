@@ -13,6 +13,8 @@ const lv_coord_t COL_X[3] = {12, 349, 686};
 const lv_coord_t ROW_Y[2] = {70, 324};
 const lv_coord_t STRIPE_W = 6;
 const lv_coord_t BAR_H = 14;
+const lv_coord_t MODE_W = 230;            // the grid mode badge, between the value and "kW"
+const lv_coord_t MODE_H = 38;
 // How far below the tile's centre the value goes, so the digits (not the line box) are centred
 const lv_coord_t VALUE_Y_80 = 5;
 const lv_coord_t VALUE_Y_64 = 4;
@@ -32,6 +34,8 @@ enum TileIndex { TILE_SOLAR, TILE_GRID, TILE_LOAD, TILE_SOC, TILE_BATTERY, TILE_
 
 Tile      s_tiles[TILE_COUNT];
 lv_obj_t* s_socBar;
+lv_obj_t* s_modeBadge;                    // hidden when the driver reports no grid mode
+lv_obj_t* s_modeText;
 bool      s_faded = false;
 
 // ---- Building ------------------------------------------------------------
@@ -69,6 +73,14 @@ void createSocBar(lv_obj_t* tile) {
     lv_obj_set_style_bg_color(s_socBar, lv_color_hex(THEME_OK), LV_PART_INDICATOR);
 }
 
+void createModeBadge(lv_obj_t* tile) {
+    s_modeBadge = uiShape(tile, MODE_W, MODE_H, MODE_H / 2, THEME_TRACK);
+    lv_obj_align(s_modeBadge, LV_ALIGN_BOTTOM_MID, 0, -46);
+    s_modeText = uiLabel(s_modeBadge, "", &lv_font_montserrat_28, THEME_TEXT);
+    lv_obj_center(s_modeText);
+    lv_obj_add_flag(s_modeBadge, LV_OBJ_FLAG_HIDDEN);
+}
+
 // ---- Updating ------------------------------------------------------------
 
 void setColor(TileIndex index, uint32_t hex) {
@@ -92,6 +104,23 @@ void updateGrid(float kw) {
     uiSetText(s_tiles[TILE_GRID].title, title);
     setKw(TILE_GRID, kw);
     setColor(TILE_GRID, color);
+}
+
+// Off Grid and Fault are filled so they stand out; the rest are coloured text
+void updateGridMode(GridMode mode) {
+    if (mode == GRID_MODE_NONE) {
+        lv_obj_add_flag(s_modeBadge, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    uint32_t back = THEME_TRACK;
+    uint32_t text = THEME_WARN;                     // waiting, updating, self-test, unknown
+    if (mode == GRID_MODE_ON_GRID)       text = THEME_OK;
+    else if (mode == GRID_MODE_OFF_GRID) { back = THEME_WARN;  text = THEME_BG; }
+    else if (mode == GRID_MODE_FAULT)    { back = THEME_ERROR; text = THEME_BG; }
+    uiSetText(s_modeText, gridModeText(mode));
+    uiSetTextColor(s_modeText, text);
+    uiSetBgColor(s_modeBadge, back);
+    lv_obj_clear_flag(s_modeBadge, LV_OBJ_FLAG_HIDDEN);
 }
 
 void updateSoc(float soc) {
@@ -140,6 +169,7 @@ void setFaded(bool faded) {
     lv_opa_t opa = faded ? LV_OPA_40 : LV_OPA_COVER;
     for (Tile& t : s_tiles) lv_obj_set_style_opa(t.value, opa, 0);
     lv_obj_set_style_opa(s_socBar, opa, 0);
+    lv_obj_set_style_opa(s_modeBadge, opa, 0);
 }
 
 }  // namespace
@@ -153,6 +183,7 @@ void dashboardCreate(lv_obj_t* screen) {
     createTile(screen, TILE_BATTERY, "Battery Power", "kW", THEME_BATTERY, big, VALUE_Y_80);
     createTile(screen, TILE_TIME, "Battery Time", "", THEME_BATTERY, &font_num_64, VALUE_Y_64);
     createSocBar(lv_obj_get_parent(s_tiles[TILE_SOC].value));
+    createModeBadge(lv_obj_get_parent(s_tiles[TILE_GRID].value));
 }
 
 void dashboardUpdate(const InverterData& d, bool stale) {
@@ -161,6 +192,7 @@ void dashboardUpdate(const InverterData& d, bool stale) {
     setKw(TILE_SOLAR, d.solarKw);
     setKw(TILE_LOAD, d.loadKw);
     updateGrid(d.gridKw);
+    updateGridMode(d.gridMode);
     updateSoc(d.socPct);
     updateBatteryPower(d.batteryKw);
     updateTime(d);
