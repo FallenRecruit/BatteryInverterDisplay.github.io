@@ -116,6 +116,7 @@ Each driver converts the inverter's own convention to this one.
                         and exposes one factory function declared in Inverter.h (createDeyeDriver etc.).
 - PollTask.h/.cpp     : FreeRTOS task on core 0 polling the selected driver every N seconds   [DONE]
 - UI.h/.cpp           : LVGL dashboard
+- OtaUpdate.h/.cpp    : receive, check, install, keep or roll back firmware; OtaUI.h/.cpp its screens
 - SettingsUI.h/.cpp   : LVGL touch settings screen
 
 ## Reference implementation
@@ -278,6 +279,18 @@ minSocPct, maxSocPct, deviceName, backlightPct (only used when HAVE_BL_PWM is 1)
   screen (PasscodeUI.*) and every /api route (X-Passcode header or ?code=). Every new /api route must set
   needsPasscode in the ROUTES table. 5 wrong tries lock that interface for 30 s.
 - Web requests are handled by the esp_http_server task and must not block for long.
+
+## Firmware updates (user asked 2026-11-30)
+- partitions.csv: nvs 0x9000 (unchanged, so settings survive), ota_0 and ota_1 4 MB each at 0x10000 and
+  0x410000, otadata at 0x810000. No factory app. Changing the layout or bootloader needs USB: ask first.
+- CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y. A new app must stay on trial until Keep is tapped; never mark
+  it valid automatically. Keep is accepted only after uiInit() and webConfigStart() succeeded
+  (otaSetHealthy). Keep it independent of the inverter and home WiFi. 90 s limit, started by otaBegin()
+  early in app_main: do not move that call later.
+- Install needs a tap on the screen (2 min limit). Do not add a way to approve over the network.
+- OtaUpdate.* does the flash work (web server task and a worker task on core 0); OtaUI.* only reads
+  state and calls otaAnswer(). New code that restarts or saves from the web must respect the update state.
+- No eFuses, secure boot, signing or flash encryption: the user put locking the chip on hold.
 
 ## Stages (one at a time)
 1. Screen stability test: board init, changing LVGL test screen, WiFi off / setup AP / home WiFi, scan, flash writes.

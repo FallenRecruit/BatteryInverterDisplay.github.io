@@ -13,6 +13,10 @@ CONFIG_SPIRAM_SPEED_80M=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 
+# Over-the-air updates: a new app runs on trial until it is confirmed, otherwise the
+# bootloader returns to the previous one. Changing this needs a USB upload.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
 # RGB screen stability
 CONFIG_SPIRAM_XIP_FROM_PSRAM=y
 CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y

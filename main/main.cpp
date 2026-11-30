@@ -2,6 +2,8 @@
 #include "Board.h"
 #include "Clock.h"
 #include "NetManager.h"
+#include "OtaUI.h"
+#include "OtaUpdate.h"
 #include "PollTask.h"
 #include "Settings.h"
 #include "UI.h"
@@ -81,6 +83,7 @@ extern "C" void app_main(void) {
     ESP_LOGI(TAG_MAIN, "Cache line %d bytes, XIP from PSRAM on, screen init on core %d",
              CONFIG_ESP32S3_DATA_CACHE_LINE_SIZE, xPortGetCoreID());
     initNvs();
+    otaBegin();                        // early: a new version's trial time limit starts here
     loadSettings();
     migrateTestWifi();
     boardInit();
@@ -88,6 +91,7 @@ extern "C" void app_main(void) {
 
     if (lvgl_port_lock(-1)) {
         uiInit();
+        otaUiInit();                   // after the screens: it covers them when needed
         // inside the lock: the IO expander shares the I2C bus used by the LVGL task
         boardSetBacklightPct(g_settings.backlightPct);
         lvgl_port_unlock();
@@ -95,7 +99,9 @@ extern "C" void app_main(void) {
     logMemory();                       // heap after building the dashboard
     netBegin(g_settings);              // before the web server: it starts the TCP/IP stack
     clockStart(g_settings);            // needs the TCP/IP stack
-    if (!webConfigStart()) ESP_LOGE(TAG_MAIN, "Web server did not start");
+    // A new version can only be kept once the screen and the web page (the way to update) work
+    if (webConfigStart()) otaSetHealthy();
+    else ESP_LOGE(TAG_MAIN, "Web server did not start");
 
     for (;;) {
         logMemory();

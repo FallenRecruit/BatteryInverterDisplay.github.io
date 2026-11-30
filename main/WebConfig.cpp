@@ -4,6 +4,7 @@
 #include "WebConfig.h"
 #include "ModbusClient.h"
 #include "NetManager.h"
+#include "OtaUpdate.h"
 #include "Passcode.h"
 #include "PollTask.h"
 #include "Settings.h"
@@ -317,11 +318,11 @@ esp_err_t applyAndSave(httpd_req_t* req, const cJSON* in) {
     return result;
 }
 
-bool isJsonRequest(httpd_req_t* req) {
+bool hasContentType(httpd_req_t* req, const char* wanted) {
     char type[48] = "";
     esp_err_t err = httpd_req_get_hdr_value_str(req, "Content-Type", type, sizeof(type));
     if (err != ESP_OK && err != ESP_ERR_HTTPD_RESULT_TRUNC) return false;
-    return strncmp(type, "application/json", 16) == 0;
+    return strncmp(type, wanted, strlen(wanted)) == 0;
 }
 
 // Reads and drops an unwanted body, so the error reply is not lost when the socket closes
@@ -355,8 +356,13 @@ bool readBody(httpd_req_t* req, char* body, size_t length) {
 
 esp_err_t handlePostSettings(httpd_req_t* req) {
     // Other websites cannot send this content type here without a CORS preflight
-    if (!isJsonRequest(req)) {
+    if (!hasContentType(req, "application/json")) {
         return rejectBody(req, "415 Unsupported Media Type", "Content-Type must be application/json");
+    }
+    OtaInfo update;
+    otaGetInfo(update);
+    if (update.state != OTA_IDLE) {                     // saving restarts the display
+        return rejectBody(req, "409 Conflict", "Finish the firmware update on the display first");
     }
     if (req->content_len == 0 || req->content_len > MAX_BODY_BYTES) {
         return rejectBody(req, "400 Bad Request", "Missing or oversized request body");
@@ -381,6 +387,105 @@ esp_err_t handleNotFound(httpd_req_t* req, httpd_err_code_t) {
     httpd_resp_set_hdr(req, "Location", "http://" NET_AP_IP_TEXT "/");
     // iOS needs some content to detect a captive portal
     return httpd_resp_sendstr(req, "Redirecting to the setup page");
+}
+
+// ---- Firmware update -----------------------------------------------------
+
+const size_t   OTA_CHUNK_BYTES = 4096;
+const size_t   OTA_MAX_BODY_BYTES = 4 * 1024 * 1024;
+const int      OTA_MAX_TIMEOUTS = 6;                      // in a row, about 30 s
+const int64_t  OTA_MAX_UPLOAD_US = 180LL * 1000 * 1000;   // the server does nothing else meanwhile
+
+const char* otaStateName(OtaState state) {
+    switch (state) {
+        case OTA_RECEIVING:    return "receiving";
+        case OTA_ASK_INSTALL:  return "ask";
+        case OTA_INSTALLING:   return "installing";
+        case OTA_TRIAL:        return "trial";
+        case OTA_ROLLING_BACK: return "rollingBack";
+        default:               return "idle";
+    }
+}
+
+esp_err_t handleGetOta(httpd_req_t* req) {
+    OtaInfo info;
+    otaGetInfo(info);
+    cJSON* doc = cJSON_CreateObject();
+    cJSON_AddStringToObject(doc, "state", otaStateName(info.state));
+    cJSON_AddStringToObject(doc, "version", info.version);
+    cJSON_AddStringToObject(doc, "newVersion", info.newVersion);
+    cJSON_AddStringToObject(doc, "message", info.message);
+    cJSON_AddBoolToObject(doc, "rolledBack", info.rolledBack);
+    cJSON_AddNumberToObject(doc, "percent", info.percent);
+    cJSON_AddNumberToObject(doc, "secondsLeft", info.secondsLeft);
+    return sendJson(req, "200 OK", doc);
+}
+
+// Receives some of the body, at least 'wanted' bytes of it. Returns the count, or 0 on failure.
+size_t receiveChunk(httpd_req_t* req, char* buf, size_t wanted, size_t room, int64_t deadlineUs) {
+    size_t got = 0;
+    int timeouts = 0;
+    while (got < wanted) {
+        if (esp_timer_get_time() > deadlineUs) return 0;
+        int n = httpd_req_recv(req, buf + got, room - got);
+        if (n == HTTPD_SOCK_ERR_TIMEOUT && ++timeouts < OTA_MAX_TIMEOUTS) continue;
+        if (n <= 0) return 0;
+        timeouts = 0;
+        got += (size_t)n;
+    }
+    return got;
+}
+
+// Refuses an upload. The rest of the file is read first, or the browser may never see why.
+esp_err_t rejectUpload(httpd_req_t* req, char* buf, size_t unread, const char* message) {
+    int64_t deadline = esp_timer_get_time() + OTA_MAX_UPLOAD_US;
+    // beyond twice the slot size it is not worth reading; the connection just closes
+    while (unread > 0 && unread <= 2 * OTA_MAX_BODY_BYTES) {
+        size_t room = unread < OTA_CHUNK_BYTES ? unread : OTA_CHUNK_BYTES;
+        size_t n = receiveChunk(req, buf, 1, room, deadline);
+        if (n == 0) break;
+        unread -= n;
+    }
+    sendError(req, "400 Bad Request", message);
+    return ESP_FAIL;
+}
+
+// The body is the .bin file itself
+esp_err_t handlePostOta(httpd_req_t* req) {
+    // Like the settings: another website cannot send this type without a CORS preflight
+    if (!hasContentType(req, "application/octet-stream")) {
+        return rejectBody(req, "415 Unsupported Media Type", "Content-Type must be application/octet-stream");
+    }
+    static char buf[OTA_CHUNK_BYTES];                    // only the server task runs this
+    size_t total = req->content_len;
+    if (total < OTA_HEADER_BYTES || total > OTA_MAX_BODY_BYTES) {
+        return rejectUpload(req, buf, total, "File is too small or too large");
+    }
+    int64_t deadline = esp_timer_get_time() + OTA_MAX_UPLOAD_US;
+    size_t room = total < sizeof(buf) ? total : sizeof(buf);
+    size_t n = receiveChunk(req, buf, OTA_HEADER_BYTES, room, deadline);
+    if (n == 0) return ESP_FAIL;
+    size_t left = total - n;
+    const char* error = otaUploadStart((const uint8_t*)buf, n, total);
+    if (error) return rejectUpload(req, buf, left, error);
+
+    while (left > 0) {
+        room = left < sizeof(buf) ? left : sizeof(buf);
+        n = receiveChunk(req, buf, 1, room, deadline);
+        if (n == 0) {
+            otaUploadAbort("The upload stopped before the end");
+            return ESP_FAIL;
+        }
+        left -= n;
+        error = otaUploadWrite((const uint8_t*)buf, n);
+        if (error) return rejectUpload(req, buf, left, error);
+    }
+    error = otaUploadFinish();
+    if (error) return sendError(req, "400 Bad Request", error);
+
+    cJSON* reply = cJSON_CreateObject();
+    cJSON_AddBoolToObject(reply, "ok", true);
+    return sendJson(req, "200 OK", reply);
 }
 
 // ---- Passcode ------------------------------------------------------------
@@ -434,6 +539,8 @@ const Route ROUTES[] = {
     {"/api/scan",     HTTP_GET,  handleScan,         true},
     {"/api/status",   HTTP_GET,  handleStatus,       true},
     {"/api/modbus",   HTTP_GET,  handleModbus,       true},
+    {"/api/ota",      HTTP_GET,  handleGetOta,       true},
+    {"/api/ota",      HTTP_POST, handlePostOta,      true},
 };
 
 esp_err_t dispatch(httpd_req_t* req) {
@@ -451,6 +558,7 @@ bool webConfigStart() {
     config.core_id = 0;                                 // keep core 1 for the screen
     config.stack_size = 8 * 1024;
     config.lru_purge_enable = true;                     // phones open many probe connections
+    config.max_uri_handlers = sizeof(ROUTES) / sizeof(ROUTES[0]);
 
     httpd_handle_t server = nullptr;
     if (httpd_start(&server, &config) != ESP_OK) return false;

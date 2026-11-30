@@ -52,6 +52,36 @@ idf.py -B C:\Users\Fallen\idf-build\inverter -p COM9 flash monitor
 - `sdkconfig` is generated. After changing `sdkconfig.defaults`, delete `sdkconfig` and rebuild.
 - A normal upload keeps your saved settings. `erase-flash` removes them.
 
+## Firmware updates over WiFi
+
+The flash has two 4 MB app slots. An update is written into the one that is not running, so the
+working version is not overwritten. No internet service is involved and nothing is locked.
+
+1. Build the new version. The file is `inverter_display.bin` in the build folder
+   (`C:\Users\Fallen\idf-build\inverter`). Upload only that file, not the bootloader or
+   partition table.
+2. Open the display's web page (home WiFi or the setup network), unlock it, and under
+   **Firmware update** choose the file and tap **Upload**.
+3. The display shows the running and new versions. Tap **Install** within 2 minutes, or it
+   cancels. Only tap it if you started the update.
+4. It restarts and asks **Keep this version?** Check the screen and touch, then tap **Keep**.
+   **Keep** works once the screen and web server have started; it does not need your inverter or
+   home WiFi. If **Keep** is not accepted within 90 seconds of starting, or you tap **Go back**,
+   the previous version returns.
+
+- A restart, crash or power cut before **Keep** also brings the previous version back.
+- Files that are damaged, cut short, for another chip or not this project are refused. These
+  checks catch mistakes; the files are **not signed**, so they do not prove who built a file.
+- Saving settings and starting another update are blocked until the questions are answered.
+- Versions are shown as `1.1.0 (build id)`. The number is `PROJECT_VER` in the top
+  `CMakeLists.txt`; the id changes with every different build.
+- A build made before this feature does not ask **Keep**: if uploaded, it is replaced again at the
+  next restart.
+- Changes to the **bootloader, partition table or the settings they depend on** cannot be sent
+  this way. Upload those by USB. A USB upload goes into the first slot and starts it.
+- **First install:** a display with the older single-app layout needs one USB upload. Saved
+  settings stay, as long as the flash is not erased.
+
 ## First setup
 
 1. With no saved network, or if it cannot connect within 20 seconds, the display starts the
@@ -298,6 +328,8 @@ is 401, or 429 while locked.
 | `GET /api/scan` | `{"scanning":true}` until results are ready; ask again |
 | `GET /api/status` | Live readings, status and WiFi state |
 | `GET /api/modbus?fc=&addr=&count=` | Raw registers from the saved inverter |
+| `GET /api/ota` | Running version and update state |
+| `POST /api/ota` | The `.bin` file as the body, `Content-Type: application/octet-stream`; then asks on screen |
 
 ## Known issues and security
 
@@ -311,6 +343,9 @@ is 401, or 429 while locked.
   seen by someone watching the network. 1111 is easy to guess; the 30-second lock only slows
   guessing (all 4-digit codes would take under a day). In setup mode, anyone nearby who knows
   the fixed WiFi password reaches the same page. Physical access allows reflashing the board.
+  Firmware uploads use the same passcode; **tapping Install on the display** is the protection
+  against someone else installing firmware. Anyone who knows the passcode can still upload a file
+  and make the question appear.
 - The WiFi password is stored **unencrypted** in the board's flash.
 - The ESP-IDF task watchdog only logs a warning if a core is starved; it does not restart.
 
@@ -331,6 +366,7 @@ is 401, or 429 while locked.
 | `main/Cards.*` | Cards, centre circle and lines shared by the screens |
 | `main/font_num_*.c`, `tools/make_font.ps1` | Large number fonts (Montserrat, SIL Open Font License) and their generator |
 | `main/EnergyDay.*`, `Clock.*` | Today's totals from counters; internet time |
+| `main/OtaUpdate.*`, `OtaUI.*` | Firmware updates and their screens |
 | `components/waveshare` | Waveshare drivers. Edited only: LVGL task stack 12 KB (`lvgl_port.h`). `arduino_shim/Arduino.h` is a three-function stand-in for one driver |
 | `components/lvgl`, `components/lv_conf.h` | LVGL 8.4.0 and its settings (heap in PSRAM) |
 | `AGENTS.md` | Rules and hardware facts for further development |

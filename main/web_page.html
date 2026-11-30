@@ -104,6 +104,15 @@ button:disabled{opacity:.5}
 </fieldset>
 <button id="save" disabled>Save and Reboot</button>
 </form>
+<form id="update" hidden>
+<fieldset><legend>Firmware update</legend>
+<label id="version">Running version: --</label>
+<label for="firmware">Firmware file (.bin)</label>
+<input id="firmware" type="file" accept=".bin">
+<button id="upload">Upload</button>
+<label>You then tap Install on the display itself.</label>
+</fieldset>
+</form>
 <p id="msg" role="status"></p>
 </main>
 <script>
@@ -144,7 +153,9 @@ async function unlock(event) {
     fill(await getJson('/api/settings'));
     $('lock').hidden = true;
     $('form').hidden = false;
+    $('update').hidden = false;
     say('');
+    showVersion();
   } catch (e) {
     passcode = '';
     say(e.message);
@@ -198,6 +209,84 @@ async function save(event) {
   }
 }
 
+const pause = ms => new Promise(done => setTimeout(done, ms));
+
+async function showVersion() {
+  try {
+    const r = await getJson('/api/ota');
+    $('version').textContent = 'Running version: ' + r.version +
+      (r.rolledBack ? ' (the last update was not kept)' : '');
+  } catch (e) {
+    $('version').textContent = 'Running version: unknown';
+  }
+}
+
+// XMLHttpRequest, because fetch cannot report upload progress
+function sendFile(file) {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open('POST', '/api/ota');
+    x.setRequestHeader('X-Passcode', passcode);
+    x.setRequestHeader('Content-Type', 'application/octet-stream');
+    x.upload.onprogress = e => say('Uploading ' + Math.round(100 * e.loaded / e.total) + '%');
+    x.onload = () => {
+      if (x.status === 200) { resolve(); return; }
+      let text = 'HTTP ' + x.status;
+      try { text = JSON.parse(x.responseText).error || text; } catch (e) {}
+      reject(new Error(text));
+    };
+    x.onerror = () => reject(new Error('Connection lost'));
+    x.send(file);
+  });
+}
+
+// Watches what happens on the display, including its restarts
+async function followUpdate() {
+  let target = '';
+  const waiting = {
+    ask: r => 'File checked. Tap Install on the display (' + r.secondsLeft + ' s)',
+    installing: () => 'The display is restarting to install',
+    trial: r => 'New version on trial. Tap Keep on the display (' + r.secondsLeft + ' s)',
+    rollingBack: () => 'Going back to the previous version'
+  };
+  for (let i = 0; i < 300; i++) {
+    try {
+      const r = await getJson('/api/ota', { signal: AbortSignal.timeout(5000) });
+      target = r.newVersion || target;
+      if (!waiting[r.state]) {
+        say(r.message || (r.rolledBack ? 'The new version was not kept. The previous one is running.'
+            : r.version === target ? 'The new version is running.' : 'The previous version is running.'));
+        showVersion();
+        return;
+      }
+      say(waiting[r.state](r));
+    } catch (e) {
+      say('Waiting for the display to answer...');
+    }
+    await pause(1500);
+  }
+  say('No result yet. Check the display.');
+}
+
+async function upload(event) {
+  event.preventDefault();
+  const file = $('firmware').files[0];
+  if (!file) { say('Choose a .bin file first'); return; }
+  if (file.size > 4 * 1024 * 1024) { say('File is too large'); return; }
+  $('upload').disabled = true;
+  $('save').disabled = true;
+  try {
+    await sendFile(file);
+    await followUpdate();
+  } catch (e) {
+    say('Update failed: ' + e.message);
+  } finally {
+    $('upload').disabled = false;
+    $('save').disabled = false;
+  }
+}
+
+$('update').onsubmit = upload;
 $('scan').onclick = scan;
 $('networks').onchange = e => {
   if (e.target.value) { $('wifiSsid').value = e.target.value; $('wifiPass').value = ''; }
