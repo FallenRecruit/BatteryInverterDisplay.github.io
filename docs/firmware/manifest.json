@@ -1,8 +1,8 @@
 {
     "project":  "inverter_display",
-    "version":  "1.4.0",
-    "build":  "03764653",
-    "file":  "inverter_display-1.4.0-03764653.bin",
-    "size":  1674816,
-    "sha256":  "be44c6a843057ba2bb9d2820ff9523aeeae26f45dcf301d61755aeab9ce5ae7d"
+    "version":  "1.4.1",
+    "build":  "aba3095b",
+    "file":  "inverter_display-1.4.1-aba3095b.bin",
+    "size":  1675056,
+    "sha256":  "fc9a21698bf07b4dbbed1517497ad2d5681fae8dd030df8a680a10fed5d55403"
 }
