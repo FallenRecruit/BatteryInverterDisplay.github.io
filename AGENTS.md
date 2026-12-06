@@ -286,6 +286,11 @@ minSocPct, maxSocPct, deviceName, backlightPct (only used when HAVE_BL_PWM is 1)
 - Settings.apEnabled (user asked 2026-12-06; default 1, NVS "apOn"): 0 means the setup AP NEVER starts. A saved
   network that fails is retried forever; with no saved network WiFi idles in STA mode (NetMode NET_OFF) so
   scans still work. "Reset to AP setup mode" must set it back to 1: it is the way back in.
+- Several access points may share one network name (the user has two). NetManager scans ALL channels and joins
+  the strongest (scan_method/sort_method), logs every join and drop with the access point and reason, and
+  rejoins at once when an established link drops. Do not go back to the default fast scan, which joins the
+  first match (possibly the far one): on the user's two-access-point network that gave a flapping link, and
+  every drop kills the Modbus connection (reported 2026-12-07; stable on a single-access-point name).
 - The web server also runs in STA mode at the device IP, so the device can be reconfigured later.
 - WiFi scans must be asynchronous (esp_wifi_scan_start(NULL, false), then WIFI_EVENT_SCAN_DONE). Never block the LVGL task.
 - Web page: single HTML+CSS+vanilla JS page in a PROGMEM string, mobile friendly. Fields: WiFi (scan and select),

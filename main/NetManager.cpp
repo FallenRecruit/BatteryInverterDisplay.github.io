@@ -89,12 +89,25 @@ void onEvent(void*, esp_event_base_t base, int32_t id, void* data) {
         updateInfo(NET_STA, true, ip);
         xEventGroupSetBits(s_events, BIT_CONNECTED);
         ESP_LOGI(TAG_NET, "Connected, IP %s", ip);
+    } else if (id == WIFI_EVENT_STA_CONNECTED) {
+        const wifi_event_sta_connected_t* c = (const wifi_event_sta_connected_t*)data;
+        ESP_LOGI(TAG_NET, "Joined access point %02x:%02x:%02x:%02x:%02x:%02x on channel %u",
+                 c->bssid[0], c->bssid[1], c->bssid[2], c->bssid[3], c->bssid[4], c->bssid[5], (unsigned)c->channel);
     } else if (id == WIFI_EVENT_STA_DISCONNECTED && s_stationWanted) {
+        const wifi_event_sta_disconnected_t* d = (const wifi_event_sta_disconnected_t*)data;
         xEventGroupClearBits(s_events, BIT_CONNECTED);
         NetInfo info;
         netGetInfo(info);
-        if (info.connected) ESP_LOGW(TAG_NET, "Connection lost");
+        bool wasUp = info.connected;
         updateInfo(info.mode, false, "--");
+        if (wasUp) {
+            // An established link dropped (the router moved us, or the signal faded): join again at once,
+            // rather than waiting for the slow retry loop. The scan then picks the strongest access point.
+            ESP_LOGW(TAG_NET, "Connection lost from %02x:%02x:%02x:%02x:%02x:%02x (reason %u, signal %d dBm), joining again",
+                     d->bssid[0], d->bssid[1], d->bssid[2], d->bssid[3], d->bssid[4], d->bssid[5],
+                     (unsigned)d->reason, (int)d->rssi);
+            esp_wifi_connect();
+        }
     } else if (id == WIFI_EVENT_SCAN_DONE) {
         storeScanResults();
     }
@@ -227,6 +240,10 @@ void netBegin(const Settings& s) {
     memset(&s_staConfig, 0, sizeof(s_staConfig));
     memcpy(s_staConfig.sta.ssid, s.wifiSsid, strnlen(s.wifiSsid, sizeof(s_staConfig.sta.ssid)));
     memcpy(s_staConfig.sta.password, s.wifiPass, strnlen(s.wifiPass, sizeof(s_staConfig.sta.password)));
+    // Several access points may share one network name. The default "fast scan" joins the FIRST one it finds,
+    // which can be the far one; scanning every channel and sorting by signal joins the strongest.
+    s_staConfig.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+    s_staConfig.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
     strlcpy(s_savedSsid, s.wifiSsid, sizeof(s_savedSsid));
     s_apEnabled = s.apEnabled != 0;
     setSsid(s_savedSsid);

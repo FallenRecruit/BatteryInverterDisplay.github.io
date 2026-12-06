@@ -454,6 +454,10 @@ is 401, or 429 while locked.
 
 ## Known issues and security
 
+- **Several access points with one network name:** the display joins the strongest one it can see
+  (it scans all channels) and joins again at once if the link drops. If it still drops now and then, give
+  it its own network name on the access point nearest to it; a name that exists on a single access point
+  was stable in testing. The serial log shows each join and drop (access point, reason, signal).
 - **Slow new network connections:** opening a TCP connection from the display, and sometimes to
   it, often took about 1 second and occasionally 3 seconds or more. Pings and already-open
   connections were fine. In one rapid test only 20 of 40 new Modbus connections finished within the
