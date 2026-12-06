@@ -110,6 +110,60 @@ working version is not overwritten. No internet service is involved and nothing 
 - **First install:** a display with the older single-app layout needs one USB upload. Saved
   settings stay, as long as the flash is not erased.
 
+## Updating from GitHub Pages
+
+The display can fetch a published firmware itself, instead of you uploading a file. It only does
+this when you ask: tap **Check for updates** at the bottom of the touch settings screen, or use
+the same button under **Firmware update** on the web page.
+
+1. **Check for updates** reads a small `manifest.json` from the **update address** and compares its
+   version and build with what is running. It says *Update available*, *Up to date*, or why it could
+   not check.
+2. If one is available, tap **Download update** (touch) or **Download and install** (web page). The
+   display downloads the file and checks its size and SHA-256 checksum against the manifest.
+3. From here it is exactly the same as an uploaded file: tap **Install** on the screen, the new
+   version runs on trial, and you tap **Keep**, or the previous version returns (see above).
+
+What it needs and what protects it:
+
+- **WiFi with internet access and the correct time.** The connection is HTTPS, and the server's
+  certificate is checked against the list of trusted authorities built into the firmware, which
+  needs the clock set (it arrives from the internet a few seconds after WiFi connects). It does
+  not work in setup mode.
+- **The update address** is a setting (web page, Device section; default is this project's GitHub
+  Pages, `https://fallenrecruit.github.io/BatteryInverterDisplay.github.io/firmware/manifest.json`). It
+  must start with `https://`; leave it blank to turn the feature off. Redirects are not followed, and the
+  firmware file must sit in the same folder as the manifest, with a plain file name.
+- **Nothing is installed without a tap on the screen**, and nothing is checked or downloaded unless you ask.
+- **The files are not signed.** HTTPS proves the file came from that address; it does not prove who
+  made it. Anyone who can change the published files (for example, whoever controls your GitHub
+  account) could offer firmware to your displays, so protect that account. The tap on **Install** is
+  your last check.
+- GitHub Pages can take a few minutes to show a new push (its caches), so a check right after
+  publishing may still report the old version.
+- If GitHub ever changes to a certificate authority that is not in the firmware's list, checks fail
+  with *Could not connect securely*. Update by uploading a file or over USB in that case.
+
+### Publishing a new version
+
+1. Raise `PROJECT_VER` in the top `CMakeLists.txt` and build.
+2. Run `.\tools\make_pages.ps1`. It writes `docs\firmware\manifest.json` and the `.bin` (replacing the
+   older `.bin` there) and a small `docs\index.html`. It refuses a build older than the source files.
+3. Commit and push `docs\` to GitHub. Each new `.bin` adds about 1.6 MB to the repository's history.
+4. **One-time setup:** in the repository on GitHub, **Settings > Pages**, set the source to
+   **Deploy from a branch**, branch **main**, folder **/docs**. The manifest is then at
+   `https://<user>.github.io/<repository>/firmware/manifest.json`.
+
+The manifest looks like this (`size` and `sha256` describe the `.bin` exactly):
+
+```json
+{"project": "inverter_display", "version": "1.4.0", "build": "d370fabd",
+ "file": "inverter_display-1.4.0-d370fabd.bin", "size": 1674816, "sha256": "..."}
+```
+
+The reading and checking of the manifest is in `main/UpdateManifest.cpp`. Its tests run on a PC,
+without the display: `tools/tests/UpdateManifestTest.cpp` (the compile command is at the top of that file).
+
 ## First setup
 
 1. With no saved network, or if it cannot connect within 20 seconds, the display starts the
@@ -178,6 +232,7 @@ touch screen or join the setup network.
 | Deye grid reading | Single-phase only: register 169 (default) or 172, the CT clamp |
 | GoodWe grid totals | Grid meter (default) or Inverter; only affects Energy Today with GoodWe |
 | Brightness | Touch screen only, 5 to 100% |
+| Update address | Web page only. The `https://` address of `manifest.json` for **Check for updates**; blank turns it off |
 
 Saving restarts the display. **Reset to AP setup mode** (touch screen) forgets only the WiFi network.
 
@@ -388,6 +443,7 @@ is 401, or 429 while locked.
 | `GET /api/modbus?fc=&addr=&count=` | Raw registers from the saved inverter |
 | `GET /api/ota` | Running version and update state |
 | `POST /api/ota` | The `.bin` file as the body, `Content-Type: application/octet-stream`; then asks on screen |
+| `POST /api/ota/online` | JSON `{"action":"check"}` or `{"action":"download"}`; starts it. `GET /api/ota` then shows `online` |
 
 ## Known issues and security
 
@@ -425,8 +481,10 @@ is 401, or 429 while locked.
 | `main/font_num_*.c`, `tools/make_font.ps1` | Large number fonts (Montserrat, SIL Open Font License) and their generator |
 | `main/EnergyDay.*`, `Clock.*` | Today's totals from counters; internet time |
 | `main/OtaUpdate.*`, `OtaUI.*` | Firmware updates and their screens |
+| `main/OtaOnline.*`, `UpdateManifest.*` | Check for and download updates from a web address; reading the manifest |
 | `tools/make_release.ps1`, `install.ps1`, `install.bat` | Pack a build and flash it onto a display over USB |
 | `tools/modbus_sim.py` | Simulated inverter (Modbus TCP and RS485) for testing the display |
+| `tools/make_pages.ps1`, `tools/tests/` | Publish a build for GitHub Pages; PC tests of the manifest code |
 | `components/waveshare` | Waveshare drivers. Edited only: LVGL task stack 12 KB (`lvgl_port.h`). `arduino_shim/Arduino.h` is a three-function stand-in for one driver |
 | `components/lvgl`, `components/lv_conf.h` | LVGL 8.4.0 and its settings (heap in PSRAM) |
 | `AGENTS.md` | Rules and hardware facts for further development |

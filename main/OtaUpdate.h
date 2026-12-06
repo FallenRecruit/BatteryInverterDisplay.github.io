@@ -6,6 +6,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+// Where an update stands. The file arrives either from the web page's upload (WebConfig) or from
+// a web address (OtaOnline); both use the otaUpload...() calls below and the same questions.
 enum OtaState : uint8_t {
     OTA_IDLE,
     OTA_RECEIVING,       // a file is arriving

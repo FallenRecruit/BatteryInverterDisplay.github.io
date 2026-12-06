@@ -4,7 +4,9 @@
 #include "WebConfig.h"
 #include "ModbusClient.h"
 #include "NetManager.h"
+#include "OtaOnline.h"
 #include "OtaUpdate.h"
+#include "UpdateManifest.h"
 #include "Passcode.h"
 #include "PollTask.h"
 #include "Settings.h"
@@ -78,6 +80,7 @@ esp_err_t handleGetSettings(httpd_req_t* req) {
     cJSON_AddNumberToObject(doc, "rtuBaud", s.rtuBaud);
     cJSON_AddNumberToObject(doc, "rtuParity", s.rtuParity);
     cJSON_AddNumberToObject(doc, "apEnabled", s.apEnabled);
+    cJSON_AddStringToObject(doc, "updateUrl", s.updateUrl);
     cJSON_AddNumberToObject(doc, "pollSeconds", s.pollSeconds);
     addNumber(doc, "batteryCapacityKwh", s.batteryCapacityKwh);
     addNumber(doc, "minSocPct", s.minSocPct);
@@ -287,6 +290,8 @@ const char* applyBatteryAndDevice(const cJSON* in, Settings& s) {
     if (!(s.maxSocPct > s.minSocPct)) return "Maximum charge must be above minimum charge";
     if (!readText(in, "deviceName", s.deviceName, sizeof(s.deviceName))) return "Device name is too long";
     if (!readInt(in, "timeZone", 0, settingsTimeZoneCount() - 1, s.timeZone)) return "Unknown time zone";
+    if (!readText(in, "updateUrl", s.updateUrl, sizeof(s.updateUrl))) return "Update address is too long";
+    if (s.updateUrl[0] != '\0' && !updateUrlIsValid(s.updateUrl)) return "Update address must start with https://";
     return nullptr;
 }
 
@@ -399,6 +404,17 @@ const size_t   OTA_MAX_BODY_BYTES = 4 * 1024 * 1024;
 const int      OTA_MAX_TIMEOUTS = 6;                      // in a row, about 30 s
 const int64_t  OTA_MAX_UPLOAD_US = 180LL * 1000 * 1000;   // the server does nothing else meanwhile
 
+const char* onlineStateName(OnlineState state) {
+    switch (state) {
+        case ONLINE_CHECKING:    return "checking";
+        case ONLINE_UP_TO_DATE:  return "upToDate";
+        case ONLINE_AVAILABLE:   return "available";
+        case ONLINE_DOWNLOADING: return "downloading";
+        case ONLINE_FAILED:      return "failed";
+        default:                 return "idle";
+    }
+}
+
 const char* otaStateName(OtaState state) {
     switch (state) {
         case OTA_RECEIVING:    return "receiving";
@@ -421,7 +437,36 @@ esp_err_t handleGetOta(httpd_req_t* req) {
     cJSON_AddBoolToObject(doc, "rolledBack", info.rolledBack);
     cJSON_AddNumberToObject(doc, "percent", info.percent);
     cJSON_AddNumberToObject(doc, "secondsLeft", info.secondsLeft);
+    OnlineInfo online;
+    otaOnlineGetInfo(online);
+    cJSON* found = cJSON_AddObjectToObject(doc, "online");          // "Check for updates" and the download
+    cJSON_AddStringToObject(found, "state", onlineStateName(online.state));
+    cJSON_AddStringToObject(found, "latest", online.latest);
+    cJSON_AddStringToObject(found, "message", online.message);
     return sendJson(req, "200 OK", doc);
+}
+
+// POST {"action":"check"} or {"action":"download"}. Both only start the work; the page asks GET /api/ota.
+esp_err_t handlePostOtaOnline(httpd_req_t* req) {
+    if (!hasContentType(req, "application/json")) {
+        return rejectBody(req, "415 Unsupported Media Type", "Content-Type must be application/json");
+    }
+    if (req->content_len == 0 || req->content_len > 128) {
+        return rejectBody(req, "400 Bad Request", "Missing or oversized request body");
+    }
+    static char body[128];                                          // only the server task runs this
+    if (!readBody(req, body, req->content_len)) return ESP_FAIL;
+    cJSON* in = cJSON_ParseWithLength(body, req->content_len);
+    const cJSON* action = cJSON_GetObjectItemCaseSensitive(in, "action");
+    bool check = cJSON_IsString(action) && strcmp(action->valuestring, "check") == 0;
+    bool download = cJSON_IsString(action) && strcmp(action->valuestring, "download") == 0;
+    cJSON_Delete(in);
+    if (!check && !download) return sendError(req, "400 Bad Request", "Action must be check or download");
+    const char* refused = check ? otaOnlineStartCheck() : otaOnlineStartDownload();
+    if (refused) return sendError(req, "409 Conflict", refused);
+    cJSON* reply = cJSON_CreateObject();
+    cJSON_AddBoolToObject(reply, "ok", true);
+    return sendJson(req, "200 OK", reply);
 }
 
 // Receives some of the body, at least 'wanted' bytes of it. Returns the count, or 0 on failure.
@@ -544,6 +589,7 @@ const Route ROUTES[] = {
     {"/api/modbus",   HTTP_GET,  handleModbus,       true},
     {"/api/ota",      HTTP_GET,  handleGetOta,       true},
     {"/api/ota",      HTTP_POST, handlePostOta,      true},
+    {"/api/ota/online", HTTP_POST, handlePostOtaOnline, true},
 };
 
 esp_err_t dispatch(httpd_req_t* req) {

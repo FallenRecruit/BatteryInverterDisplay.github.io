@@ -106,6 +106,8 @@ afterwards on the display's touch screen. Reset to AP setup mode turns it back o
 <fieldset><legend>Device</legend>
 <label for="deviceName">Device name</label>
 <input id="deviceName" maxlength="31">
+<label for="updateUrl">Update address (https, for Check for updates)</label>
+<input id="updateUrl" maxlength="127" autocapitalize="off" autocorrect="off" spellcheck="false">
 <label for="timeZone">Time zone (daily energy totals reset at midnight)</label>
 <select id="timeZone"></select>
 </fieldset>
@@ -114,7 +116,10 @@ afterwards on the display's touch screen. Reset to AP setup mode turns it back o
 <form id="update" hidden>
 <fieldset><legend>Firmware update</legend>
 <label id="version">Running version: --</label>
-<label for="firmware">Firmware file (.bin)</label>
+<button type="button" id="check">Check for updates</button>
+<label id="onlineStatus"></label>
+<button type="button" id="download" hidden>Download and install</button>
+<label for="firmware">Or choose a firmware file (.bin)</label>
 <input id="firmware" type="file" accept=".bin">
 <button id="upload">Upload</button>
 <label>You then tap Install on the display itself.</label>
@@ -124,7 +129,7 @@ afterwards on the display's touch screen. Reset to AP setup mode turns it back o
 </main>
 <script>
 const $ = id => document.getElementById(id);
-const TEXT = ['wifiSsid','inverterIp','deviceName'];
+const TEXT = ['wifiSsid','inverterIp','deviceName','updateUrl'];
 const NUMBERS = ['inverterType','inverterPort','modbusUnitId','pollSeconds',
                  'batteryCapacityKwh','minSocPct','maxSocPct','timeZone','goodweGrid',
                  'deyePhase','deyeGrid',
@@ -248,9 +253,10 @@ function sendFile(file) {
 }
 
 // Watches what happens on the display, including its restarts
-async function followUpdate() {
+async function followUpdate(viaOnline = false) {
   let target = '';
   const waiting = {
+    receiving: r => 'Receiving the update: ' + r.percent + '%',
     ask: r => 'File checked. Tap Install on the display (' + r.secondsLeft + ' s)',
     installing: () => 'The display is restarting to install',
     trial: r => 'New version on trial. Tap Keep on the display (' + r.secondsLeft + ' s)',
@@ -260,8 +266,11 @@ async function followUpdate() {
     try {
       const r = await getJson('/api/ota', { signal: AbortSignal.timeout(5000) });
       target = r.newVersion || target;
+      const downloading = viaOnline && r.online.state === 'downloading';
+      if (!waiting[r.state] && downloading) { say('Downloading from the update address...'); await pause(1500); continue; }
       if (!waiting[r.state]) {
-        say(r.message || (r.rolledBack ? 'The new version was not kept. The previous one is running.'
+        const failed = viaOnline && r.online.state === 'failed' && !r.message;
+        say(failed ? r.online.message : r.message || (r.rolledBack ? 'The new version was not kept. The previous one is running.'
             : r.version === target ? 'The new version is running.' : 'The previous version is running.'));
         showVersion();
         return;
@@ -293,6 +302,55 @@ async function upload(event) {
   }
 }
 
+async function postOnline(action) {
+  return getJson('/api/ota/online', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action })
+  });
+}
+
+async function checkForUpdate() {
+  $('check').disabled = true;
+  $('download').hidden = true;
+  $('onlineStatus').textContent = '';
+  say('Checking...');
+  try {
+    await postOnline('check');
+    for (let i = 0; i < 40; i++) {
+      await pause(1000);
+      const o = (await getJson('/api/ota')).online;
+      if (o.state === 'checking') continue;
+      $('onlineStatus').textContent = o.message;
+      $('download').hidden = o.state !== 'available';
+      say('');
+      return;
+    }
+    say('No answer yet. Try again.');
+  } catch (e) {
+    say('Check failed: ' + e.message);
+  } finally {
+    $('check').disabled = false;
+  }
+}
+
+async function downloadUpdate() {
+  $('download').disabled = true;
+  $('check').disabled = true;
+  try {
+    await postOnline('download');
+    await followUpdate(true);
+  } catch (e) {
+    say('Download failed: ' + e.message);
+  } finally {
+    $('download').disabled = false;
+    $('download').hidden = true;
+    $('check').disabled = false;
+  }
+}
+
+$('check').onclick = checkForUpdate;
+$('download').onclick = downloadUpdate;
 $('update').onsubmit = upload;
 $('scan').onclick = scan;
 $('networks').onchange = e => {

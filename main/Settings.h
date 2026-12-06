@@ -59,7 +59,11 @@ struct Settings {
     uint8_t  rtuBaud;           // index for settingsRtuBaud(), 0 = 9600
     uint8_t  rtuParity;         // RtuParity
     uint8_t  apEnabled;         // 1 (default): the setup network may start; 0: it never starts
+    char     updateUrl[128];    // https address of manifest.json for "Check for updates"; empty = off
 };
+
+// Where "Check for updates" looks unless the user changes it (the project's GitHub Pages)
+#define SETTINGS_DEFAULT_UPDATE_URL "https://fallenrecruit.github.io/BatteryInverterDisplay.github.io/firmware/manifest.json"
 
 extern Settings g_settings;
 

@@ -1,5 +1,6 @@
 // Settings.cpp
 #include "Settings.h"
+#include "UpdateManifest.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "nvs.h"
@@ -89,6 +90,7 @@ void settingsDefaults(Settings& s) {
     copyStr(s.deviceName, sizeof(s.deviceName), "Inverter Display");
     s.backlightPct = 80;
     s.apEnabled = 1;
+    copyStr(s.updateUrl, sizeof(s.updateUrl), SETTINGS_DEFAULT_UPDATE_URL);
 }
 
 void settingsSanitize(Settings& s) {
@@ -115,6 +117,10 @@ void settingsSanitize(Settings& s) {
     if (s.rtuBaud >= settingsRtuBaudCount()) s.rtuBaud = 0;
     if (s.rtuParity > RTU_PARITY_ODD) s.rtuParity = RTU_PARITY_NONE;
     if (s.apEnabled > 1) s.apEnabled = 1;
+    s.updateUrl[sizeof(s.updateUrl) - 1] = '\0';
+    if (s.updateUrl[0] != '\0' && !updateUrlIsValid(s.updateUrl)) {       // https only; anything else is dropped
+        copyStr(s.updateUrl, sizeof(s.updateUrl), SETTINGS_DEFAULT_UPDATE_URL);
+    }
 }
 
 // Keys and value types match the Arduino version (floats are 4-byte blobs).
@@ -165,6 +171,7 @@ bool settingsLoad() {
     nvs_get_u8(h, "rtuBaud", &s.rtuBaud);
     nvs_get_u8(h, "rtuPar", &s.rtuParity);
     nvs_get_u8(h, "apOn", &s.apEnabled);
+    readStr(h, "updUrl", s.updateUrl, sizeof(s.updateUrl));
     nvs_close(h);
 
     settingsSanitize(s);
@@ -191,7 +198,8 @@ static bool writeAll(nvs_handle_t h, const Settings& s) {
         && nvs_set_u8(h, "link", s.modbusLink) == ESP_OK
         && nvs_set_u8(h, "rtuBaud", s.rtuBaud) == ESP_OK
         && nvs_set_u8(h, "rtuPar", s.rtuParity) == ESP_OK
-        && nvs_set_u8(h, "apOn", s.apEnabled) == ESP_OK;
+        && nvs_set_u8(h, "apOn", s.apEnabled) == ESP_OK
+        && nvs_set_str(h, "updUrl", s.updateUrl) == ESP_OK;
 }
 
 bool settingsSave() {

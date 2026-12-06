@@ -2,6 +2,7 @@
 #include "Board.h"
 #include "Clock.h"
 #include "NetManager.h"
+#include "OtaOnline.h"
 #include "OtaUI.h"
 #include "OtaUpdate.h"
 #include "PollTask.h"
@@ -84,6 +85,7 @@ extern "C" void app_main(void) {
              CONFIG_ESP32S3_DATA_CACHE_LINE_SIZE, xPortGetCoreID());
     initNvs();
     otaBegin();                        // early: a new version's trial time limit starts here
+    otaOnlineInit();
     loadSettings();
     migrateTestWifi();
     boardInit();

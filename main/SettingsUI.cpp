@@ -2,6 +2,7 @@
 #include "SettingsUI.h"
 #include "Board.h"
 #include "NetManager.h"
+#include "OtaOnline.h"
 #include "Settings.h"
 #include "Theme.h"
 
@@ -69,6 +70,8 @@ lv_obj_t* s_memLabel;
 lv_obj_t* s_addressLabel;
 lv_obj_t* s_keyboard;
 lv_obj_t* s_apList;                                    // setup network On / Off
+lv_obj_t* s_updateButton;                              // Check for updates / Download update
+uint32_t  s_shownOnlineSerial;                         // the online update result already shown
 
 NetNetwork s_networks[NET_SCAN_MAX];
 int        s_networkCount = 0;
@@ -311,6 +314,41 @@ void onBrightness(lv_event_t*) {
     boardSetBacklightPct((uint8_t)lv_slider_get_value(s_brightness));   // live preview
 }
 
+// ---- Checking for updates --------------------------------------------------
+
+// The button's words follow the state; a new result is also announced in the message line
+void showOnline(const OnlineInfo& info, bool announce) {
+    lv_obj_t* label = lv_obj_get_child(s_updateButton, 0);
+    const char* text = "Check for updates";
+    if (info.state == ONLINE_AVAILABLE)        text = "Download update";
+    else if (info.state == ONLINE_CHECKING)    text = "Checking...";
+    else if (info.state == ONLINE_DOWNLOADING) text = "Downloading...";
+    if (strcmp(lv_label_get_text(label), text) != 0) lv_label_set_text(label, text);
+    if (info.state == ONLINE_CHECKING || info.state == ONLINE_DOWNLOADING) lv_obj_add_state(s_updateButton, LV_STATE_DISABLED);
+    else                                                                   lv_obj_clear_state(s_updateButton, LV_STATE_DISABLED);
+    if (!announce) return;
+    if (info.state == ONLINE_FAILED)                                   showMessage(info.message, COL_ERROR);
+    else if (info.state == ONLINE_AVAILABLE || info.state == ONLINE_UP_TO_DATE) showMessage(info.message, COL_OK);
+    else if (info.state == ONLINE_CHECKING || info.state == ONLINE_DOWNLOADING) showMessage(info.message, COL_TEXT);
+}
+
+void refreshOnline() {
+    OnlineInfo info;
+    otaOnlineGetInfo(info);
+    if (info.serial == s_shownOnlineSerial) return;
+    s_shownOnlineSerial = info.serial;
+    showOnline(info, true);
+}
+
+void onUpdate(lv_event_t*) {
+    if (saving()) return;
+    hideKeyboard();
+    OnlineInfo info;
+    otaOnlineGetInfo(info);
+    const char* refused = info.state == ONLINE_AVAILABLE ? otaOnlineStartDownload() : otaOnlineStartCheck();
+    if (refused) showMessage(refused, COL_ERROR);
+}
+
 // ---- Memory diagnostics --------------------------------------------------
 
 const char* memLocation(const void* p) {
@@ -365,6 +403,7 @@ void refreshAddress() {
 // Runs in the LVGL task
 void onTick(lv_timer_t*) {
     static uint8_t ticks = 0;
+    refreshOnline();
     if (++ticks >= TICKS_PER_MEMORY_UPDATE) {
         ticks = 0;
         refreshMemory();
@@ -572,8 +611,13 @@ void createLowerArea(const Settings& s) {
     s_addressLabel = createLabel("", &lv_font_montserrat_20, COL_MUTED, 16, 448);
     refreshAddress();
 
-    lv_obj_t* reset = createButton("Reset to AP setup mode", 16, 490, 320, onReset);
+    lv_obj_t* reset = createButton("Reset to AP setup mode", 16, 490, 270, onReset);
     lv_obj_set_style_bg_color(reset, lv_color_hex(COL_RED), 0);
+    s_updateButton = createButton("Check for updates", 298, 490, 235, onUpdate);   // left of the memory readout
+    OnlineInfo online;
+    otaOnlineGetInfo(online);
+    s_shownOnlineSerial = online.serial;                   // an old result is not shown again
+    showOnline(online, false);
     createLabel("Save restarts the display to apply changes. Back discards them.",
                 &lv_font_montserrat_14, COL_MUTED, 16, 566);
 }

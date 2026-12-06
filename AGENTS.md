@@ -305,6 +305,15 @@ minSocPct, maxSocPct, deviceName, backlightPct (only used when HAVE_BL_PWM is 1)
 - tools/install.ps1 flashes a packed release (tools/make_release.ps1) over USB with esptool. It must never
   write the nvs area (0x9000) unless -EraseSettings, and must never download anything. Keep both scripts
   plain ASCII (Windows PowerShell 5.1) and re-test the flash list when the partition layout changes.
+- Update from a web address (user asked 2026-12-06): OtaOnline.* + UpdateManifest.*; Settings.updateUrl
+  (NVS "updUrl", default = the project's GitHub Pages manifest, blank = off). Rules: https only, certificate
+  checked with esp_crt_bundle_attach and only after the SNTP clock is known, no redirects, the file name must
+  be a plain name beside the manifest, size and SHA-256 must match the manifest, project name must match.
+  NEVER check or download by itself (no timer, no boot-time check), and NEVER skip the on-screen Install:
+  the download feeds the same otaUpload...() calls as the web upload. The files are unsigned (README says so).
+  UpdateManifest.* must stay free of ESP-IDF calls so tools/tests/UpdateManifestTest.cpp keeps running on a PC.
+- tools/make_pages.ps1 writes docs/firmware (manifest.json + the latest .bin only) for GitHub Pages
+  (Settings > Pages > main /docs); pushing it is a public action, so ask first.
 
 ## Stages (one at a time)
 1. Screen stability test: board init, changing LVGL test screen, WiFi off / setup AP / home WiFi, scan, flash writes.
