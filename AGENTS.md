@@ -73,6 +73,14 @@ Put this in boardInit() in Board.cpp. Nothing else goes in Board.
   lvgl_port_lock(-1) and lvgl_port_unlock().
 - LVGL event callbacks and lv_timer callbacks already run inside the LVGL task. Do NOT lock inside them.
 - The poll task must never call LVGL. It writes InverterData; the UI reads it from an lv_timer.
+- NEVER call heap_caps_get_largest_free_block(), heap_caps_get_info(), heap_caps_check_integrity() or
+  heap_caps_print_heap_info() from the LVGL task or on a timer. They walk the heap with interrupts off
+  (measured on this board: 0.7 to 2 ms for the PSRAM heap). The RGB screen's refill interrupt on core 1 can
+  wait only about 0.45 ms (10-line bounce buffer at 30 MHz); longer and the picture loses sync (shifted or
+  wrapped image, a band of lines at the left edge). This was the cause of the Settings-screen glitch
+  (2026-12-07). heap_caps_get_free_size/total_size/minimum_free_size are cheap (under 12 us) and fine.
+  Any new long critical section on core 1 needs the same test: tools/ jitter test idea = a 100 us timer on core 1
+  recording the longest gap between ticks, which must stay well under 450 us.
 
 ## Backlight (CONFIRMED from Waveshare source code)
 - On/off: expander IO2, digital. wavesahre_rgb_lcd_bl_on() is IO_EXTENSION_Output(IO_EXTENSION_IO_2, 1);

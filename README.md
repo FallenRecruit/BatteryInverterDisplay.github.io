@@ -324,7 +324,8 @@ time **blue** (Empty is red); battery level **green**, **orange** below 35%, **r
 - **Faded values, `Stale` and a red `NO NEW DATA for N s`:** no successful reading for 30 seconds (or
   for two poll intervals plus 10 seconds, if that is longer). The last good values stay visible.
 - **Memory:** shown at the bottom right of the **settings screen** (gear, then passcode): free memory
-  in KB (`min` = lowest since start, `block` = largest free piece). The keyboard covers it while open.
+  in KB (`min` = lowest since start). The keyboard covers it while open. (An earlier version also showed the
+  largest free block; finding it walks the whole heap with interrupts off and made the screen lose sync.)
 
 | Inverter status | Meaning / first things to check |
 |---|---|

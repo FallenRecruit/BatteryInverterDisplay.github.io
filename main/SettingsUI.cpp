@@ -356,13 +356,15 @@ const char* memLocation(const void* p) {
     return esp_ptr_external_ram(p) ? "PSRAM" : "internal";
 }
 
-// "free / total, lowest free since boot, largest single free block" in KB
+// "free / total, lowest free since boot" in KB. Every call here only reads counters.
+// NEVER add heap_caps_get_largest_free_block() or heap_caps_get_info() to this: they walk every
+// allocation with interrupts switched off (0.7 to 2 ms on the PSRAM heap, measured), the screen's
+// refill interrupt cannot wait that long (about 0.45 ms), and the picture loses sync.
 void formatHeap(char* buf, size_t len, const char* name, uint32_t caps) {
-    snprintf(buf, len, "%s KB: free %u / %u   min %u   block %u", name,
+    snprintf(buf, len, "%s KB: free %u / %u   min %u", name,
              (unsigned)(heap_caps_get_free_size(caps) / 1024),
              (unsigned)(heap_caps_get_total_size(caps) / 1024),
-             (unsigned)(heap_caps_get_minimum_free_size(caps) / 1024),
-             (unsigned)(heap_caps_get_largest_free_block(caps) / 1024));
+             (unsigned)(heap_caps_get_minimum_free_size(caps) / 1024));
 }
 
 // Reports where LVGL memory really is: a live object, a test allocation
