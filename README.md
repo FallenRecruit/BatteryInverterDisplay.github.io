@@ -52,6 +52,34 @@ idf.py -B C:\Users\Fallen\idf-build\inverter -p COM9 flash monitor
 - `sdkconfig` is generated. After changing `sdkconfig.defaults`, delete `sdkconfig` and rebuild.
 - A normal upload keeps your saved settings. `erase-flash` removes them.
 
+## Installing on a display (install script)
+
+To put the firmware on another display, or repair one, over USB without ESP-IDF on that PC:
+
+1. After a build, pack it. From this folder:
+
+   ```powershell
+   .\tools\make_release.ps1 -Zip
+   ```
+
+   This writes `..\release\InverterDisplay-<version>-<build id>\` (next to this project, so it is not in
+   the project zips) and a `.zip` of it. It refuses to pack a build older than the source files (use
+   `-Force` to override) and never overwrites an existing release.
+2. On the PC with the display, unzip it, connect the display's **UART** USB socket and double-click
+   `install.bat`. Choose the port if asked and press Enter. It flashes, checks the written data,
+   restarts the display and reports the version and whether it joined WiFi.
+
+- It needs **esptool**. The script looks for one in `PATH`, in Python (`py -m esptool`) and in an
+  ESP-IDF install, and if none is found says so; it never downloads anything. Install it with
+  `py -m pip install esptool`.
+- **Settings and WiFi are kept** (the script never writes the settings area). For a display that
+  should start fresh use `install.bat -EraseSettings` (asks you to type ERASE).
+- Other options: `-Port COM9 -Yes` (no questions, for several displays in a row), `-DryRun` (show
+  what would run), `-NoCheck`, `-Baud`, `-Esptool <path>`.
+- The USB port number can change when a display is replugged; the script lists the ports with their
+  names (the display's UART socket shows as a USB serial chip such as CH340 or CH343).
+- A display that already runs this firmware can instead be updated from its web page, see below.
+
 ## Firmware updates over WiFi
 
 The flash has two 4 MB app slots. An update is written into the one that is not running, so the
@@ -379,6 +407,7 @@ is 401, or 429 while locked.
 | `main/font_num_*.c`, `tools/make_font.ps1` | Large number fonts (Montserrat, SIL Open Font License) and their generator |
 | `main/EnergyDay.*`, `Clock.*` | Today's totals from counters; internet time |
 | `main/OtaUpdate.*`, `OtaUI.*` | Firmware updates and their screens |
+| `tools/make_release.ps1`, `install.ps1`, `install.bat` | Pack a build and flash it onto a display over USB |
 | `components/waveshare` | Waveshare drivers. Edited only: LVGL task stack 12 KB (`lvgl_port.h`). `arduino_shim/Arduino.h` is a three-function stand-in for one driver |
 | `components/lvgl`, `components/lv_conf.h` | LVGL 8.4.0 and its settings (heap in PSRAM) |
 | `AGENTS.md` | Rules and hardware facts for further development |

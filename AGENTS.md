@@ -299,6 +299,9 @@ minSocPct, maxSocPct, deviceName, backlightPct (only used when HAVE_BL_PWM is 1)
 - OtaUpdate.* does the flash work (web server task and a worker task on core 0); OtaUI.* only reads
   state and calls otaAnswer(). New code that restarts or saves from the web must respect the update state.
 - No eFuses, secure boot, signing or flash encryption: the user put locking the chip on hold.
+- tools/install.ps1 flashes a packed release (tools/make_release.ps1) over USB with esptool. It must never
+  write the nvs area (0x9000) unless -EraseSettings, and must never download anything. Keep both scripts
+  plain ASCII (Windows PowerShell 5.1) and re-test the flash list when the partition layout changes.
 
 ## Stages (one at a time)
 1. Screen stability test: board init, changing LVGL test screen, WiFi off / setup AP / home WiFi, scan, flash writes.
