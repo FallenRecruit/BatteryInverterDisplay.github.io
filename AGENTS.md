@@ -312,6 +312,8 @@ minSocPct, maxSocPct, deviceName, backlightPct (only used when HAVE_BL_PWM is 1)
   NEVER check or download by itself (no timer, no boot-time check), and NEVER skip the on-screen Install:
   the download feeds the same otaUpload...() calls as the web upload. The files are unsigned (README says so).
   UpdateManifest.* must stay free of ESP-IDF calls so tools/tests/UpdateManifestTest.cpp keeps running on a PC.
+  The display's WiFi link is lossy (see README Known issues), so each connection is tried 3 times with a 15 s
+  timeout, and a missing clock is requested again (clockRequestSync) and waited for up to 12 s. Keep that.
 - tools/make_pages.ps1 writes docs/firmware (manifest.json + the latest .bin only) for GitHub Pages
   (Settings > Pages > main /docs); pushing it is a public action, so ask first.
 

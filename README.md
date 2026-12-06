@@ -128,8 +128,8 @@ What it needs and what protects it:
 
 - **WiFi with internet access and the correct time.** The connection is HTTPS, and the server's
   certificate is checked against the list of trusted authorities built into the firmware, which
-  needs the clock set (it arrives from the internet a few seconds after WiFi connects). It does
-  not work in setup mode.
+  needs the clock set (it arrives from the internet a few seconds after WiFi connects; if it has not,
+  the check asks again and waits up to 12 seconds). It does not work in setup mode.
 - **The update address** is a setting (web page, Device section; default is this project's GitHub
   Pages, `https://fallenrecruit.github.io/BatteryInverterDisplay.github.io/firmware/manifest.json`). It
   must start with `https://`; leave it blank to turn the feature off. Redirects are not followed, and the
@@ -141,6 +141,12 @@ What it needs and what protects it:
   your last check.
 - GitHub Pages can take a few minutes to show a new push (its caches), so a check right after
   publishing may still report the old version.
+- **A weak or busy WiFi link** can make the connection fail or crawl. Each connection is tried up to
+  three times, and a failed check says *Could not connect securely*: just tap it again. In testing,
+  when the link had up to 40% packet loss, about half of the checks failed before this retry was added,
+  and the 1.6 MB download took about 50 seconds (about 10 seconds on a good link).
+- A different build with the **same version number** is offered as an update too; one with a **lower**
+  version number is not (the display says yours is newer). Raise `PROJECT_VER` for every release.
 - If GitHub ever changes to a certificate authority that is not in the firmware's list, checks fail
   with *Could not connect securely*. Update by uploading a file or over USB in that case.
 
@@ -449,8 +455,13 @@ is 401, or 429 while locked.
 
 - **Slow new network connections:** opening a TCP connection from the display, and sometimes to
   it, often took about 1 second and occasionally 3 seconds or more. Pings and already-open
-  connections were fine. The cause is unknown. In one rapid test only 20 of 40 new Modbus
-  connections finished within the 2-second limit. The drivers keep their connection open.
+  connections were fine. In one rapid test only 20 of 40 new Modbus connections finished within the
+  2-second limit. The drivers keep their connection open. A later test (2026-12-06, signal about
+  -65 dBm) timed lookups and connections to GitHub: most connections took 40 to 70 ms, but many took
+  exactly 1, 1.5, 2 or 3 seconds (a lost packet being sent again), one timed out after 8 seconds, and 2 of 36
+  name lookups failed after 6 to 7 seconds. The WiFi link itself loses packets at times (a ping test showed
+  between 5% and 42% loss on different minutes, with the router at 0%). The cause of that is not known, and
+  the update code is built to cope with it (see Updating from GitHub Pages).
 - Once, during testing, every `/api/modbus` request got no reply within 10 seconds. It did not
   happen in later runs and was not explained.
 - **The passcode is weak protection.** There is no HTTPS, so it travels unencrypted and can be

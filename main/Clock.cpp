@@ -7,6 +7,7 @@
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_netif_sntp.h"
+#include "esp_sntp.h"
 
 namespace {
 
@@ -36,6 +37,10 @@ void clockStart(const Settings& s) {
         || esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP, onGotAddress, nullptr, nullptr) != ESP_OK) {
         ESP_LOGE(TAG_CLOCK, "Time sync could not be set up");
     }
+}
+
+void clockRequestSync() {
+    esp_sntp_restart();                           // false (ignored) when sync was never started
 }
 
 bool clockNow(uint32_t& day, uint16_t& minuteOfDay) {

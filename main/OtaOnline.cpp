@@ -24,8 +24,10 @@
 namespace {
 
 const char*    TAG_ONLINE = "online";
-const int      HTTP_TIMEOUT_MS = 10000;
+const int      HTTP_TIMEOUT_MS = 15000;                    // connect + secure handshake: lost packets cost seconds here
+const int      CONNECT_ATTEMPTS = 3;                       // a lost packet on a weak WiFi link should not end it
 const int      MAX_READ_TIMEOUTS = 6;                      // in a row
+const int      CLOCK_WAIT_STEPS = 24;                      // x 0.5 s, for the internet time after asking again
 const size_t   MANIFEST_MAX_BYTES = 2048;
 const size_t   CHUNK_BYTES = 4096;
 const int64_t  DOWNLOAD_MAX_US = 300LL * 1000 * 1000;
@@ -69,15 +71,19 @@ void runningVersion(char* version, size_t versionSize, char* build, size_t build
 
 struct Connection {
     esp_http_client_handle_t client = nullptr;
-    ~Connection() {
+    void close() {
         if (!client) return;
         esp_http_client_close(client);
         esp_http_client_cleanup(client);
+        client = nullptr;
     }
+    ~Connection() { close(); }
 };
 
 // Opens 'url' and reads the headers. On success 'length' is the body size (0 if not stated).
-bool openUrl(const char* url, Connection& c, int64_t& length, char* error, size_t errorSize) {
+// 'retryable' is set when the failure was in getting through, not an answer from the server.
+bool openUrl(const char* url, Connection& c, int64_t& length, char* error, size_t errorSize, bool& retryable) {
+    retryable = false;
     esp_http_client_config_t config = {};
     config.url = url;
     config.crt_bundle_attach = esp_crt_bundle_attach;      // checks the certificate against the built-in list
@@ -95,18 +101,33 @@ bool openUrl(const char* url, Connection& c, int64_t& length, char* error, size_
     if (err != ESP_OK) {
         ESP_LOGW(TAG_ONLINE, "open failed: %s", esp_err_to_name(err));
         snprintf(error, errorSize, "Could not connect securely. Check the address, WiFi and clock");
+        retryable = true;
         return false;
     }
     length = esp_http_client_fetch_headers(c.client);
     int status = esp_http_client_get_status_code(c.client);
     if (length < 0) {
         snprintf(error, errorSize, "The server did not answer properly");
+        retryable = true;
         return false;
     }
     if (status == 404)                    snprintf(error, errorSize, "Nothing is published at that address (404)");
     else if (status >= 300 && status < 400) snprintf(error, errorSize, "The address redirects (HTTP %d). Use the final address", status);
     else if (status != 200)               snprintf(error, errorSize, "The server answered HTTP %d", status);
     else                                  return true;
+    return false;
+}
+
+// Tries a few times when the failure was in getting through (the display's WiFi link is not always good)
+bool openWithRetries(const char* url, Connection& c, int64_t& length, char* error, size_t errorSize) {
+    for (int attempt = 1; attempt <= CONNECT_ATTEMPTS; attempt++) {
+        c.close();
+        bool retryable = false;
+        if (openUrl(url, c, length, error, errorSize, retryable)) return true;
+        if (!retryable || attempt == CONNECT_ATTEMPTS) return false;
+        ESP_LOGW(TAG_ONLINE, "Attempt %d of %d did not get through, trying again", attempt, CONNECT_ATTEMPTS);
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
     return false;
 }
 
@@ -122,6 +143,16 @@ int readSome(Connection& c, uint8_t* buffer, size_t size) {
 
 // ---- Preconditions -------------------------------------------------------
 
+// After a lossy start the clock can stay unset for minutes. Ask again now and give it a few seconds.
+bool waitForClock() {
+    uint32_t day;
+    uint16_t minute;
+    if (clockNow(day, minute)) return true;
+    clockRequestSync();
+    for (int i = 0; i < CLOCK_WAIT_STEPS && !clockNow(day, minute); i++) vTaskDelay(pdMS_TO_TICKS(500));
+    return clockNow(day, minute);
+}
+
 // Fills 's'. Returns nullptr when a request can be made now, otherwise why not.
 const char* readyToTalk(Settings& s) {
     settingsGetCopy(s);
@@ -129,9 +160,7 @@ const char* readyToTalk(Settings& s) {
     NetInfo net;
     netGetInfo(net);
     if (!net.connected) return "Not connected to WiFi";
-    uint32_t day;
-    uint16_t minute;
-    if (!clockNow(day, minute)) return "The internet time is not known yet. Try again in a minute";
+    if (!waitForClock()) return "The internet time is not known yet. Try again in a minute";
     return nullptr;
 }
 
@@ -145,7 +174,7 @@ void runCheck() {
     char error[96];
     Connection c;
     int64_t length = 0;
-    if (!openUrl(s.updateUrl, c, length, error, sizeof(error))) { fail(error); return; }
+    if (!openWithRetries(s.updateUrl, c, length, error, sizeof(error))) { fail(error); return; }
     if (length > (int64_t)MANIFEST_MAX_BYTES) { fail("The update information is too large"); return; }
 
     size_t used = 0;
@@ -217,7 +246,7 @@ void runDownload() {
     char error[96] = "";
     Connection c;
     int64_t length = 0;
-    if (!openUrl(fileUrl, c, length, error, sizeof(error))) { fail(error); return; }
+    if (!openWithRetries(fileUrl, c, length, error, sizeof(error))) { fail(error); return; }
     if (length != (int64_t)manifest.size) { fail("The file's size is not the size in the update information"); return; }
 
     mbedtls_sha256_context hash;
