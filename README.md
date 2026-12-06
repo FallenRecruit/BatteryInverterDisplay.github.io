@@ -347,18 +347,18 @@ including while charging, discharging, importing and exporting to check directio
 
 ## Testing with the simulator
 
-`modbus_sim.py` is kept in the folder **above** this project (it is not part of the stage zips).
-It needs only Python. From that folder:
+`tools/modbus_sim.py` is a stand-in inverter for testing the display without a real one. It needs
+only Python 3.8 or newer. From this project folder:
 
 ```powershell
-python modbus_sim.py --port 1502 --preset charging
+python tools\modbus_sim.py --port 1502 --preset charging
 ```
 
 For RS485, connect a USB-RS485 adapter to the display and name its port (this needs `pyserial`;
 match the display's speed and parity with `--baud` and `--parity N`, `E` or `O`):
 
 ```powershell
-python modbus_sim.py --port 1502 --serial COM6 --baud 9600 --parity N
+python tools\modbus_sim.py --port 1502 --serial COM6 --baud 9600 --parity N
 ```
 
 Set the display's inverter IP to the PC's address, port 1502, and the unit ID above. Windows may
@@ -426,6 +426,7 @@ is 401, or 429 while locked.
 | `main/EnergyDay.*`, `Clock.*` | Today's totals from counters; internet time |
 | `main/OtaUpdate.*`, `OtaUI.*` | Firmware updates and their screens |
 | `tools/make_release.ps1`, `install.ps1`, `install.bat` | Pack a build and flash it onto a display over USB |
+| `tools/modbus_sim.py` | Simulated inverter (Modbus TCP and RS485) for testing the display |
 | `components/waveshare` | Waveshare drivers. Edited only: LVGL task stack 12 KB (`lvgl_port.h`). `arduino_shim/Arduino.h` is a three-function stand-in for one driver |
 | `components/lvgl`, `components/lv_conf.h` | LVGL 8.4.0 and its settings (heap in PSRAM) |
 | `AGENTS.md` | Rules and hardware facts for further development |

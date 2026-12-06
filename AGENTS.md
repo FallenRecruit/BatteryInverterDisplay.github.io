@@ -184,7 +184,7 @@ GoodWe ET, FC 0x03, unit 247:
   battery power 35182 S32 (W, check sign); SoC 37007 U16 (%); meter active power 36025 S32 (W, check sign);
   load 35172 S16, ONE register (W). 32-bit values: first register is the high word (check). All // VERIFY.
   PV and load layout follow github.com/marcelblijleven/goodwe (community library, user approved 2026-11-26);
-  35103 is PV1 voltage there and in modbus_sim.py. modbus_sim.py serves 35172 since 2026-11-26 (added to match
+  35103 is PV1 voltage there and in tools/modbus_sim.py. modbus_sim.py serves 35172 since 2026-11-26 (added to match
   the driver, so it does NOT verify that register).
 Sigenergy, FC 0x04, unit 247 (plant level). From "Sigenergy Modbus Protocol" V2.7 (2025-05-23,
   sigenergy.com/uploads/us_download/1755488219226583.pdf); all // VERIFY until tested on real hardware:
