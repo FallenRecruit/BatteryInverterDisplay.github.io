@@ -11,7 +11,8 @@
 enum NetMode : uint8_t {
     NET_CONNECTING,   // first station connection attempt
     NET_STA,          // joined the saved network (may drop later, see 'connected')
-    NET_AP            // setup access point
+    NET_AP,           // setup access point
+    NET_OFF           // no network saved and the setup network is turned off: WiFi is idle
 };
 
 struct NetInfo {

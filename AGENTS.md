@@ -275,6 +275,9 @@ minSocPct, maxSocPct, deviceName, backlightPct (only used when HAVE_BL_PWM is 1)
   With a saved network, setup mode retries it after 3 minutes with no device on the setup network, and repeats.
 - Dashboard values fade and the status line warns when there is no new data for 30 s (or two poll intervals
   plus 10 s, if longer).
+- Settings.apEnabled (user asked 2026-12-06; default 1, NVS "apOn"): 0 means the setup AP NEVER starts. A saved
+  network that fails is retried forever; with no saved network WiFi idles in STA mode (NetMode NET_OFF) so
+  scans still work. "Reset to AP setup mode" must set it back to 1: it is the way back in.
 - The web server also runs in STA mode at the device IP, so the device can be reconfigured later.
 - WiFi scans must be asynchronous (esp_wifi_scan_start(NULL, false), then WIFI_EVENT_SCAN_DONE). Never block the LVGL task.
 - Web page: single HTML+CSS+vanilla JS page in a PROGMEM string, mobile friendly. Fields: WiFi (scan and select),

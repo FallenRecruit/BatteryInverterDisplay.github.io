@@ -123,6 +123,23 @@ working version is not overwritten. No internet service is involved and nothing 
 A DHCP reservation in your router stops that address changing. You can also do all of this on
 the screen: tap the gear and enter the passcode.
 
+### Turning the setup network off
+
+By default, a display with no saved network, or one that cannot join it within 20 seconds, starts its
+own WiFi network **InverterDisplay-Setup** (a fixed, published password). With the **Setup network**
+setting **Off** it never does:
+
+- **A saved network that does not answer:** the display keeps trying to join it, and never opens
+  its own network. The header shows **Connecting...**.
+- **No saved network:** WiFi stays idle, so the touch screen can still scan for networks and you can
+  set one up there. The header shows **No WiFi**.
+- **Reaching it:** with the setup network off, a phone cannot reach the display unless the display
+  has joined your WiFi. Use the touch screen to change WiFi or turn it back on.
+- **Way back:** **Reset to AP setup mode** (touch screen) turns the setup network back on, as well as
+  forgetting the WiFi network.
+- It applies after saving, which restarts the display. Set it on the touch screen (under the WiFi
+  column) or on the web page.
+
 ## Passcode
 
 The touch settings screen, the web page and every `/api` address need the passcode **1111**.
@@ -146,6 +163,7 @@ touch screen or join the setup network.
 | Setting | Notes |
 |---|---|
 | WiFi name and password | A blank password keeps the saved one only if the name is unchanged |
+| Setup network (touch: **Setup WiFi**) | **On** (default) or **Off**. See [Turning the setup network off](#turning-the-setup-network-off) |
 | Inverter type | Choosing a type fills in its usual unit ID. **Simulation** is the default |
 | Connection | **Modbus TCP** (default) or **RS485** (Modbus RTU), for every inverter type |
 | Inverter IP and port | TCP only; port 502 is usual |

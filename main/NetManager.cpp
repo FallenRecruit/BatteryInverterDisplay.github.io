@@ -38,6 +38,7 @@ int                s_scanCount = 0;
 
 wifi_config_t s_staConfig;
 char          s_savedSsid[33] = "";                      // empty: stay in setup mode
+bool          s_apEnabled = true;                        // false: the setup network never starts
 volatile bool s_stationWanted = false;                   // false stops all reconnecting
 
 void updateInfo(NetMode mode, bool connected, const char* ip) {
@@ -144,6 +145,14 @@ void startAp() {
     if (ok && !captiveDnsStart()) ESP_LOGE(TAG_NET, "Captive DNS failed to start");
 }
 
+// Setup network off and nothing to join: WiFi stays on (in station mode) only so scans work
+void startIdleStation() {
+    s_stationWanted = false;
+    bool ok = esp_wifi_set_mode(WIFI_MODE_STA) == ESP_OK && esp_wifi_start() == ESP_OK;
+    updateInfo(NET_OFF, false, "--");
+    ESP_LOGI(TAG_NET, "No network saved and the setup network is off: %s", ok ? "WiFi idle" : "WiFi FAILED");
+}
+
 // Waits for the first connection, retrying every few seconds
 bool connectFirstTime() {
     if (!startStation()) return false;
@@ -190,9 +199,15 @@ void retryFromSetupMode() {
 void netTask(void*) {
     bool haveNetwork = s_savedSsid[0] != '\0';
     if (!haveNetwork || !connectFirstTime()) {
-        startAp();
-        if (!haveNetwork) vTaskDelete(nullptr);
-        retryFromSetupMode();
+        if (s_apEnabled) {
+            startAp();
+            if (!haveNetwork) vTaskDelete(nullptr);
+            retryFromSetupMode();
+        } else if (!haveNetwork) {
+            startIdleStation();
+            vTaskDelete(nullptr);
+        }
+        // otherwise the saved network did not answer: keep trying below, and never open the AP
     }
     int64_t lastRetry = 0;
     for (;;) {                                            // reconnect if the link drops
@@ -213,6 +228,7 @@ void netBegin(const Settings& s) {
     memcpy(s_staConfig.sta.ssid, s.wifiSsid, strnlen(s.wifiSsid, sizeof(s_staConfig.sta.ssid)));
     memcpy(s_staConfig.sta.password, s.wifiPass, strnlen(s.wifiPass, sizeof(s_staConfig.sta.password)));
     strlcpy(s_savedSsid, s.wifiSsid, sizeof(s_savedSsid));
+    s_apEnabled = s.apEnabled != 0;
     setSsid(s_savedSsid);
 
     s_events = xEventGroupCreate();

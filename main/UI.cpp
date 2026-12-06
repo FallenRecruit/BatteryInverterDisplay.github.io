@@ -66,6 +66,7 @@ void refreshHeaders(const InverterData& d, const NetInfo& net, uint32_t stale) {
     uint32_t color = THEME_OK;
     if (s_wifiNeeded && net.mode == NET_AP)              { state = "Setup mode";    color = THEME_WARN; }
     else if (s_wifiNeeded && net.mode == NET_CONNECTING) { state = "Connecting..."; color = THEME_WARN; }
+    else if (s_wifiNeeded && net.mode == NET_OFF)        { state = "No WiFi";       color = THEME_WARN; }
     else if (s_wifiNeeded && !net.connected)             { state = "WiFi offline";  color = THEME_ERROR; }
     else if (stale > 0)                                  { state = "Stale";         color = THEME_WARN; }
     else if (!d.valid)                                   { state = "Connecting..."; color = THEME_WARN; }
@@ -76,6 +77,8 @@ void formatStatus(char* buf, size_t size, const InverterData& d, const NetInfo& 
     if (!s_wifiNeeded) {
         snprintf(buf, size, "RS485    |    Inverter: %s%s%s", d.status,
                  net.connected ? "    |    IP: " : "", net.connected ? net.ip : "");
+    } else if (net.mode == NET_OFF) {
+        snprintf(buf, size, "No WiFi network is saved and the setup network is off   |   Inverter: %s", d.status);
     } else if (net.mode == NET_AP) {
         snprintf(buf, size,
                  "Setup mode: join WiFi \"%s\" (password %s), open http://%s   |   Inverter: %s",

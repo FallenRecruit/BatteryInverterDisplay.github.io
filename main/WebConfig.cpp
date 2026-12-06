@@ -77,6 +77,7 @@ esp_err_t handleGetSettings(httpd_req_t* req) {
     cJSON_AddNumberToObject(doc, "modbusLink", s.modbusLink);
     cJSON_AddNumberToObject(doc, "rtuBaud", s.rtuBaud);
     cJSON_AddNumberToObject(doc, "rtuParity", s.rtuParity);
+    cJSON_AddNumberToObject(doc, "apEnabled", s.apEnabled);
     cJSON_AddNumberToObject(doc, "pollSeconds", s.pollSeconds);
     addNumber(doc, "batteryCapacityKwh", s.batteryCapacityKwh);
     addNumber(doc, "minSocPct", s.minSocPct);
@@ -247,6 +248,7 @@ const char* applyWifi(const cJSON* in, Settings& s) {
     strlcpy(ssid, s.wifiSsid, sizeof(ssid));
     if (!readText(in, "wifiSsid", ssid, sizeof(ssid))) return "WiFi name is too long";
     if (!readText(in, "wifiPass", pass, sizeof(pass))) return "WiFi password is too long";
+    if (!readInt(in, "apEnabled", 0, 1, s.apEnabled)) return "Setup network must be on or off";
     return settingsApplyWifi(s, ssid, pass);
 }
 

@@ -36,6 +36,13 @@ button:disabled{opacity:.5}
 <input id="wifiSsid" maxlength="32" autocapitalize="off" autocorrect="off">
 <label for="wifiPass">Password</label>
 <input id="wifiPass" type="password" maxlength="64">
+<label for="apEnabled">Setup network (InverterDisplay-Setup)</label>
+<select id="apEnabled">
+<option value="1">On</option>
+<option value="0">Off</option>
+</select>
+<label>Off: the display never opens its own network, even if it cannot join yours. Change it
+afterwards on the display's touch screen. Reset to AP setup mode turns it back on.</label>
 </fieldset>
 <fieldset><legend>Inverter</legend>
 <label for="inverterType">Type</label>
@@ -121,7 +128,7 @@ const TEXT = ['wifiSsid','inverterIp','deviceName'];
 const NUMBERS = ['inverterType','inverterPort','modbusUnitId','pollSeconds',
                  'batteryCapacityKwh','minSocPct','maxSocPct','timeZone','goodweGrid',
                  'deyePhase','deyeGrid',
-                 'modbusLink','rtuBaud','rtuParity'];
+                 'modbusLink','rtuBaud','rtuParity','apEnabled'];
 const UNIT_ID = {0:247, 1:1, 2:247, 3:1};
 const say = text => $('msg').textContent = text;
 

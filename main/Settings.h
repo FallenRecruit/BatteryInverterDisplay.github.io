@@ -58,6 +58,7 @@ struct Settings {
     uint8_t  modbusLink;        // ModbusLink
     uint8_t  rtuBaud;           // index for settingsRtuBaud(), 0 = 9600
     uint8_t  rtuParity;         // RtuParity
+    uint8_t  apEnabled;         // 1 (default): the setup network may start; 0: it never starts
 };
 
 extern Settings g_settings;

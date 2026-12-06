@@ -68,6 +68,7 @@ lv_obj_t* s_message;
 lv_obj_t* s_memLabel;
 lv_obj_t* s_addressLabel;
 lv_obj_t* s_keyboard;
+lv_obj_t* s_apList;                                    // setup network On / Off
 
 NetNetwork s_networks[NET_SCAN_MAX];
 int        s_networkCount = 0;
@@ -162,6 +163,7 @@ const char* readForm(Settings& s) {
     s.goodweGrid = (uint8_t)lv_dropdown_get_selected(s_goodweGrid);
     s.deyePhase = (uint8_t)lv_dropdown_get_selected(s_deyePhase);
     s.deyeGrid = (uint8_t)lv_dropdown_get_selected(s_deyeGrid);
+    s.apEnabled = lv_dropdown_get_selected(s_apList) == 0 ? 1 : 0;    // list order: On, Off
     return nullptr;
 }
 
@@ -196,6 +198,7 @@ void onResetAnswer(lv_event_t* e) {
         settingsGetCopy(s_pending);                    // saved values, not the unsaved form
         s_pending.wifiSsid[0] = '\0';
         s_pending.wifiPass[0] = '\0';
+        s_pending.apEnabled = 1;                       // the way back in must exist
         startSave();
     }
     lv_msgbox_close_async(box);
@@ -206,7 +209,8 @@ void onReset(lv_event_t*) {
     hideKeyboard();
     static const char* buttons[] = {"Reset", "Cancel", ""};
     lv_obj_t* box = lv_msgbox_create(NULL, "Reset to AP setup mode?",
-        "The saved WiFi network is forgotten and the display restarts. Other saved settings are kept.",
+        "The saved WiFi network is forgotten, the setup network is turned on and the display restarts. "
+        "Other saved settings are kept.",
         buttons, false);
     themeStyleMessageBox(box);
     lv_obj_set_width(box, 520);
@@ -347,7 +351,9 @@ void refreshAddress() {
     NetInfo net;
     netGetInfo(net);
     char buf[128];
-    if (net.mode == NET_AP) {       // over RS485 this is the only place these are shown
+    if (net.mode == NET_OFF) {
+        snprintf(buf, sizeof(buf), "No WiFi network is saved and the setup network is off");
+    } else if (net.mode == NET_AP) {       // over RS485 this is the only place these are shown
         snprintf(buf, sizeof(buf), "Setup WiFi: %s (password %s), open http://%s",
                  net.ssid, NET_AP_PASSWORD, net.ip);
     } else {
@@ -466,6 +472,13 @@ lv_obj_t* createLinkRow(lv_obj_t*& caption, const char* text, lv_coord_t y, cons
     lv_obj_t* list = createDropdown(COLUMN_X[1] + 140, y, COLUMN_W - 140, options, callback);
     lv_dropdown_set_selected(list, selected);
     return list;
+}
+
+// Under the WiFi column. Takes effect after saving, which restarts the display.
+void createSetupNetworkRow(const Settings& s) {
+    createLabel("Setup WiFi", &lv_font_montserrat_20, COL_MUTED, COLUMN_X[0], EXTRA_ROW_Y + 8);
+    s_apList = createDropdown(COLUMN_X[0] + 140, EXTRA_ROW_Y, COLUMN_W - 140, "On\nOff", onListChosen);
+    lv_dropdown_set_selected(s_apList, s.apEnabled ? 0 : 1);
 }
 
 // Speed and parity share their rows with IP address and port
@@ -599,6 +612,7 @@ void settingsUiOpen() {
     createLabel("Settings", &lv_font_montserrat_28, COL_TEXT, 452, 18);
     createButton("Save", 888, 10, 120, onSave);
     createWifiColumn(s);
+    createSetupNetworkRow(s);
     createInverterColumn(s);
     createBatteryColumn(s);
     createLowerArea(s);

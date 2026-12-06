@@ -88,6 +88,7 @@ void settingsDefaults(Settings& s) {
     s.maxSocPct = 100.0f;
     copyStr(s.deviceName, sizeof(s.deviceName), "Inverter Display");
     s.backlightPct = 80;
+    s.apEnabled = 1;
 }
 
 void settingsSanitize(Settings& s) {
@@ -113,6 +114,7 @@ void settingsSanitize(Settings& s) {
     if (s.modbusLink > MODBUS_LINK_RS485) s.modbusLink = MODBUS_LINK_TCP;
     if (s.rtuBaud >= settingsRtuBaudCount()) s.rtuBaud = 0;
     if (s.rtuParity > RTU_PARITY_ODD) s.rtuParity = RTU_PARITY_NONE;
+    if (s.apEnabled > 1) s.apEnabled = 1;
 }
 
 // Keys and value types match the Arduino version (floats are 4-byte blobs).
@@ -162,6 +164,7 @@ bool settingsLoad() {
     nvs_get_u8(h, "link", &s.modbusLink);
     nvs_get_u8(h, "rtuBaud", &s.rtuBaud);
     nvs_get_u8(h, "rtuPar", &s.rtuParity);
+    nvs_get_u8(h, "apOn", &s.apEnabled);
     nvs_close(h);
 
     settingsSanitize(s);
@@ -187,7 +190,8 @@ static bool writeAll(nvs_handle_t h, const Settings& s) {
         && nvs_set_u8(h, "dyGrid", s.deyeGrid) == ESP_OK
         && nvs_set_u8(h, "link", s.modbusLink) == ESP_OK
         && nvs_set_u8(h, "rtuBaud", s.rtuBaud) == ESP_OK
-        && nvs_set_u8(h, "rtuPar", s.rtuParity) == ESP_OK;
+        && nvs_set_u8(h, "rtuPar", s.rtuParity) == ESP_OK
+        && nvs_set_u8(h, "apOn", s.apEnabled) == ESP_OK;
 }
 
 bool settingsSave() {
